@@ -643,14 +643,53 @@ a.goal:hover {
 	margin-inline-end: auto;
 }
 .repoLine {
-	display: flex;
+	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
 	align-items: center;
 	border-block-start: 1px solid var(--semantic-color-border-secondary);
 }
 .repoLine .repoSummary {
 	border: 0;
-	flex: 1;
+	align-items: flex-start;
 }
+.repoLine .repoSummary > svg {
+	margin-block-start: 2px;
+}
+.repoLine .repoSummary:enabled:hover {
+	background: none;
+}
+.repoLine:has(.repoSummary:enabled):hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+.repoLine .repoSummary::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+}
+.repoLine [data-repo-menu],
+.hintActions button {
+	position: relative;
+	z-index: 1;
+}
+.repoLine [data-repo-menu] {
+	align-self: start;
+	margin-block-start: 8px;
+}
+.hintActions {
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	padding: 0 8px 14px 38px;
+}
+.hintActions button {
+	max-inline-size: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 .repoResults {
 	max-block-size: min(40vh, 21rem);
 	overflow: auto;
@@ -669,16 +708,37 @@ a.goal:hover {
 }
 
 .repoHint {
+	display: block;
 	font: var(--semantic-typography-ui-secondary);
-	color: var(--semantic-color-text-link);
-	background: none;
-	border: none;
-	text-align: start;
-	overflow-wrap: anywhere;
-	max-inline-size: 32%;
-	cursor: pointer;
-	padding: 8px 4px;
+	color: var(--semantic-color-text-secondary);
+	margin-block-start: 10px;
 }
-.repoHint:hover {
-	text-decoration: underline;
+.repoDisclosure {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	cursor: pointer;
+	gap: 8px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	background: none;
+	padding: 10px;
+	border-radius: 6px;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	text-align: start;
+}
+.repoDisclosure:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+.repoDisclosure span {
+	inline-size: 7px;
+	block-size: 7px;
+	border-inline-end: 1.5px solid;
+	border-block-end: 1.5px solid;
+	transform: rotate(45deg);
+	margin: 0 5px 3px;
+}
+.repoDisclosure[aria-expanded="true"] span {
+	transform: rotate(225deg);
+	margin-block: 3px 0;
 }

@@ -86,7 +86,7 @@ export function RepoSearch({
 	configure: Configure;
 	existing?: Entry;
 	rows: readonly Entry[];
-	choose: (entry: Entry, newer?: string) => void;
+	choose: (entry: Entry, newer?: Checkout) => void;
 	cancel: () => void;
 	pending: boolean;
 }) {
@@ -129,10 +129,13 @@ export function RepoSearch({
 				: { ...location, name: suggestedName(location.folder), purpose: "" },
 		);
 	}
+	function newer(copy: Checkout) {
+		return copy.newer ? catalog?.local.find((c) => c.group === copy.folder && c.branch === copy.newer) : undefined;
+	}
 	function pick(item: Candidate) {
 		const [copy] = item.copies;
 		if (catalog && copy && copy.folder === copy.group && item.copies.length === 1)
-			choose(fromCopy(catalog.machine, copy, item), copy.newer);
+			choose(fromCopy(catalog.machine, copy, item), newer(copy));
 		else {
 			setFailed(false);
 			select(item);
@@ -239,7 +242,7 @@ export function RepoSearch({
 								machine={catalog.machine}
 								copies={selected.copies}
 								busy={busy}
-								select={(copy) => choose(fromCopy(catalog.machine, copy, selected), copy.newer)}
+								select={(copy) => choose(fromCopy(catalog.machine, copy, selected), newer(copy))}
 							/>
 						</>
 					) : github ? (
@@ -331,6 +334,7 @@ export function RepoSearch({
 }
 
 export function CheckoutList({
+	current,
 	workspace,
 	machine,
 	copies,
@@ -340,6 +344,7 @@ export function CheckoutList({
 	workspace: WorkspaceId;
 	machine: Entry["machine"];
 	copies: Checkout[];
+	current?: string;
 	busy: boolean;
 	select: (copy: Checkout) => void;
 }) {
@@ -351,6 +356,7 @@ export function CheckoutList({
 					type="button"
 					key={copy.folder}
 					className={styles.repoSummary}
+					aria-current={copy.folder === current ? true : undefined}
 					data-linked={copy.group !== copy.folder ? "" : undefined}
 					data-checkout={copy.branch ?? "HEAD"}
 					disabled={busy}
@@ -358,7 +364,10 @@ export function CheckoutList({
 				>
 					<FolderIcon />
 					<span className={styles.repoDetails}>
-						<strong>{copy.branch ?? "HEAD"}</strong>
+						<span className={styles.repoTitle}>
+							<strong>{copy.branch ?? "HEAD"}</strong>
+							{copy.folder === current ? <span className={styles.repoDefault}>{t("repoInUse")}</span> : null}
+						</span>
 						{copy.timestamp !== undefined ? (
 							<span className={styles.repoPath}>
 								{new Date(copy.timestamp * 1000).toLocaleDateString(undefined, {

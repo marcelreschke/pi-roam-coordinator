@@ -167,7 +167,7 @@ function Folders({
 }) {
 	const { t } = useMessages(messages);
 	const [draft, setDraft] = useState<Draft>();
-	const [hint, setHint] = useState<{ folder: string; branch: string }>();
+	const [hint, setHint] = useState<Checkout>();
 	const reorder = useAction(configure);
 	const section = useRef<HTMLElement>(null);
 	const restore = useRef<number | null>(null);
@@ -201,6 +201,39 @@ function Folders({
 			branch: row?.branch ?? "",
 		});
 	}
+	async function keep(index: number, branch: string) {
+		const repo = rows[index];
+		const folder = repo?.folder,
+			base = repo?.branch;
+		if (!configure || !repo || !folder || !base) return;
+		const saved = await reorder.run((ctx) =>
+			configure.keepBranch({ machine: repo.machine, folder, base, branch }, ctx),
+		);
+		if (saved.kind === "done") {
+			setHint(undefined);
+			section.current?.querySelectorAll<HTMLButtonElement>("[data-edit-repo]")[index]?.focus();
+		}
+	}
+	async function switchTo(index: number, copy: Checkout) {
+		const repo = rows[index];
+		const folder = repo?.folder;
+		if (!configure || !repo || !folder) return;
+		const result = await reorder.run(async (ctx) => {
+			const copies = await configure.checkouts({ folder, machine: repo.machine }, ctx);
+			const found = copies.find((c) => c.folder === copy.folder && c.branch === copy.branch && c.group === folder);
+			if (!found) return false;
+			const entries = rows.map((entry, i) =>
+				i === index ? { ...repo, folder: found.folder, branch: found.branch } : entry,
+			);
+			await configure.saveEntries({ entries, expected: [...repos] }, ctx);
+			return true;
+		});
+		if (result.kind === "done") {
+			setHint(undefined);
+			if (!result.value) edit(index, "switch");
+			else section.current?.querySelectorAll<HTMLButtonElement>("[data-edit-repo]")[index]?.focus();
+		}
+	}
 	const editor =
 		draft && configure ? (
 			<RepoEditor
@@ -231,6 +264,15 @@ function Folders({
 			) : null}
 			{rows.map((repo, i) => {
 				if (draft?.index === i) return editor;
+				const suggestion =
+					repo.folder &&
+					hint?.group === repo.folder &&
+					repo.branch &&
+					repo.branch === hint.main &&
+					hint.branch &&
+					hint.ahead
+						? hint
+						: undefined;
 				const details = (
 					<>
 						{repo.folder ? <FolderIcon /> : <CloudIcon />}
@@ -256,11 +298,16 @@ function Folders({
 									/>
 								</span>
 							) : null}
+							{suggestion && repo.branch && suggestion.branch && suggestion.ahead ? (
+								<span data-newer="" className={styles.repoHint}>
+									{t("repoNewer", repo.branch, suggestion.branch, suggestion.ahead)}
+								</span>
+							) : null}
 						</span>
 					</>
 				);
 				return configure ? (
-					<div className={styles.repoLine} key={`repo:${repo.name}`}>
+					<div data-repo-line="" className={styles.repoLine} key={`repo:${repo.name}`}>
 						<button
 							type="button"
 							className={styles.repoSummary}
@@ -271,17 +318,6 @@ function Folders({
 						>
 							{details}
 						</button>
-						{repo.folder && hint?.folder === repo.folder ? (
-							<button
-								type="button"
-								className={styles.repoHint}
-								data-newer=""
-								disabled={!!draft || reorder.pending}
-								onClick={() => edit(i, "switch")}
-							>
-								{t("repoNewer", hint.branch)} ↗
-							</button>
-						) : null}
 						<RepoMenu
 							entry={repo}
 							disabled={!!draft || reorder.pending}
@@ -303,6 +339,26 @@ function Folders({
 									: undefined
 							}
 						/>
+						{suggestion?.branch && repo.branch ? (
+							<div className={styles.hintActions}>
+								<Button
+									hierarchy="secondary"
+									data-start-branch=""
+									disabled={!!draft || reorder.pending}
+									onClick={() => void switchTo(i, suggestion)}
+								>
+									{t("repoStart", suggestion.branch)}
+								</Button>
+								<Button
+									hierarchy="tertiary"
+									data-keep-branch=""
+									disabled={!!draft || reorder.pending}
+									onClick={() => void keep(i, suggestion.branch!)}
+								>
+									{t("repoKeep", repo.branch)}
+								</Button>
+							</div>
+						) : null}
 					</div>
 				) : (
 					<div className={styles.repoSummary} key={repo.name}>
@@ -320,7 +376,7 @@ function Folders({
 					iconStart={<AddIcon />}
 					data-add-repo=""
 					hierarchy="tertiary"
-					disabled={!saved && nearest.kind !== "ready"}
+					disabled={reorder.pending || (!saved && nearest.kind !== "ready")}
 					onClick={() => edit(rows.length, "search")}
 				>
 					{t("repoAdd")}
@@ -339,7 +395,7 @@ function RepoEditor({
 }: {
 	draft: Draft;
 	update: (d: Draft) => void;
-	suggest: (hint: { folder: string; branch: string }) => void;
+	suggest: (hint: Checkout) => void;
 	close: (index?: number) => void;
 	workspace: WorkspaceId;
 	configure: Configure;
@@ -351,7 +407,7 @@ function RepoEditor({
 		if (!action.pending) update({ ...draft, ...patch });
 	}
 	const prior = rows[index];
-	async function save(chosen?: Entry, newer?: string) {
+	async function save(chosen?: Entry, newer?: Checkout) {
 		const entries = rows.filter((_, i) => i !== index);
 		if (!remove) {
 			let next: Entry;
@@ -374,7 +430,7 @@ function RepoEditor({
 		}
 		const result = await action.run((ctx) => configure.saveEntries({ entries, expected }, ctx));
 		if (result.kind === "done") {
-			if (newer && chosen?.folder) suggest({ folder: chosen.folder, branch: newer });
+			if (newer && chosen?.folder) suggest(newer);
 			close(!remove && first ? 0 : index);
 		}
 	}
@@ -547,16 +603,20 @@ function RepoFields({
 			copies.some((c) => c.folder === location.folder) &&
 			prior?.machine === location.machine ? (
 				<>
-					<Button
-						hierarchy="tertiary"
+					<button
+						type="button"
+						className={styles.repoDisclosure}
 						data-switch-checkout=""
+						aria-expanded={draft.switching}
 						disabled={pending}
 						onClick={() => change({ switching: !draft.switching })}
 					>
 						{t("repoSwitch")}
-					</Button>
+						<span aria-hidden="true" />
+					</button>
 					{draft.switching ? (
 						<CheckoutList
+							current={prior.folder!}
 							busy={pending}
 							workspace={workspace}
 							machine={location.machine}

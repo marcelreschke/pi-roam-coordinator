@@ -246,6 +246,15 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 	},
 	methods: {
 		catalog: method(obj({}), Catalog),
+		keepBranch: method(
+			obj({
+				folder: FolderPath,
+				machine: MachineId,
+				base: str({ min: 1, max: 255 }),
+				branch: str({ min: 1, max: 255 }),
+			}),
+			nul(),
+		),
 		checkouts: method(obj({ machine: MachineId, folder: FolderPath }), arr(Checkout)),
 		cloneRepo: method(obj({ github: GitHubName, parent: FolderPath }), Checkout),
 		saveEntries: method(obj({ entries: Entries, expected: Entries }), nul()),
@@ -308,6 +317,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 				"openRepo",
 				"catalog",
 				"checkouts",
+				"keepBranch",
 				"cloneRepo",
 				"saveEntries",
 			],

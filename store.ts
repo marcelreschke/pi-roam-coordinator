@@ -154,6 +154,13 @@ const Directories = coordinatorPlugin.table("directories", {
 	columns: { coordinator: CoordinatorId, repos: json(Repos, { version: 1 }) },
 	key: ["coordinator"],
 });
+// Keep a declined suggestion across removal and re-adding without changing the saved entry schema.
+const KeptBranch = coordinatorPlugin.table("kept-branch", {
+	version: 1,
+	columns: { coordinator: CoordinatorId, choice: str() },
+	key: ["coordinator", "choice"],
+});
+const Choice = obj({ coordinator: CoordinatorId, choice: str() });
 const Library = coordinatorPlugin.table("library", {
 	version: 1,
 	columns: { coordinator: CoordinatorId, entries: json(Entries, { version: 1 }) },
@@ -204,6 +211,8 @@ export const CoordinatorStore = coordinatorPlugin.local("store", {
 		online: queries(obj({ ...OfThread, github: GitHubName }), { one: obj(OfThread) }),
 		assignments: queries(Assignment, { all: One, one: obj(OfThread) }),
 		directories: queries(Directory, { one: One }),
+		kept: queries(Choice, { one: Choice }),
+		keep: method(Choice, nul()),
 		library: queries(obj({ coordinator: CoordinatorId, entries: Entries }), { one: One }),
 		saveEntries: method(obj({ coordinator: CoordinatorId, entries: Entries, expected: Entries }), nul()),
 		setRepos: method(obj({ coordinator: CoordinatorId, repos: Repos, expected: opt(Repos) }), nul()),
@@ -324,6 +333,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const online = self.table(Online);
 		const assignments = self.table(Assignments);
 		const directories = self.table(Directories);
+		const kept = self.table(KeptBranch);
 		const library = self.table(Library);
 		const reports = self.table(Reports);
 		/** The thread's row for a change, a new one where there is none; refused once its Coordinator is gone. */
@@ -361,6 +371,19 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						query(Directories).where((row) => eq(row.coordinator, coordinator)),
 				},
 			),
+			kept: self.queries(
+				kept,
+				{ map: (row) => row, reads: ["coordinator", "choice"] },
+				{
+					one: ({ coordinator, choice }: { coordinator: CoordinatorId; choice: string }) =>
+						query(KeptBranch).where((row) => and(eq(row.coordinator, coordinator), eq(row.choice, choice))),
+				},
+			),
+			keep: (key, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(kept, key);
+					return null;
+				}, ctx),
 			library: self.queries(
 				library,
 				{ map: (row) => row, reads: ["coordinator", "entries"] },
@@ -507,6 +530,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.deleteWhere(threads, (row) => eq(row.coordinator, coordinator));
 					tx.deleteWhere(assignments, (row) => eq(row.coordinator, coordinator));
 					tx.deleteWhere(online, (row) => eq(row.coordinator, coordinator));
+					tx.deleteWhere(kept, (row) => eq(row.coordinator, coordinator));
 					tx.delete(library, { coordinator });
 					tx.delete(directories, { coordinator });
 					tx.delete(coordinators, { coordinator });

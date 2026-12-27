@@ -705,6 +705,10 @@ describe("the app", () => {
 });
 
 /** Saves the page as `<name>.png` in `COORDINATOR_SHOTS`, where that is given. */
+async function offPage(b: Browser) {
+	await b.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: -1, y: -1 });
+	await b.settled("[data-coordinator-settings]");
+}
 async function shot(b: Browser, name: string): Promise<void> {
 	if (SHOTS === undefined) return;
 	await mkdir(SHOTS, { recursive: true });
@@ -1159,6 +1163,7 @@ it("searches GitHub and local projects, picks worktrees, clones explicitly and a
 	await b.wait(shown('[data-edit-repo="notes"]'));
 	assert.deepEqual(await repoNames(b), ["shop", "mobile", "notes"]);
 	await b.settled("[data-things-thing-settings]");
+	await offPage(b);
 	await shot(b, "github-three");
 	await b.size(PHONE);
 	await b.evaluate(`document.querySelector('[data-edit-repo="mobile"]').scrollIntoView({block:'center'})`);
@@ -1190,6 +1195,7 @@ it("adds the primary checkout immediately and changes the draft to a linked chec
 	git("worktree", "add", "-qb", "local/older", join(root, "shop-old"));
 	const next = join(root, "shop-next");
 	git("worktree", "add", "-qb", "local/checkout", next);
+	for (let n = 0; n < 16; n++) git("-C", next, "commit", "--allow-empty", "-qm", `Change ${n}`);
 	execFileSync(
 		"git",
 		["-c", "user.name=A", "-c", "user.email=a@example.com", "commit", "--allow-empty", "-qm", "New"],
@@ -1199,14 +1205,36 @@ it("adds the primary checkout immediately and changes the draft to a linked chec
 	await b.click('[data-candidate="studio/shop"]');
 	await b.wait(shown("[data-newer]"));
 	assert.match(await b.text('[data-edit-repo="shop"]'), /main/);
-	await b.settled("[data-coordinator-settings]");
+	assert.match(await b.text("[data-newer]"), /Threads starten von main\. local\/checkout ist 17 Commits weiter\./);
+	await offPage(b);
 	await shot(b, "primary");
-	await b.click("[data-newer]");
+	const point = await b.evaluate<{ x: number; y: number }>(
+		`(()=>{const r=document.querySelector('[data-edit-repo]').getBoundingClientRect();return {x:r.x+85,y:r.y+28}})()`,
+	);
+	await b.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+	await b.settled("[data-coordinator-settings]");
+	await shot(b, "primary-hover");
+	assert.equal(
+		await b.evaluate(
+			`getComputedStyle(document.querySelector('[data-repo-menu]').closest('[data-repo-line]')).backgroundColor !== 'rgba(0, 0, 0, 0)'`,
+		),
+		true,
+	);
+	await b.click("[data-start-branch]");
+	await b.wait(`document.querySelector('[data-edit-repo]')?.textContent.includes('shop-next')`);
+	assert.equal(await b.evaluate(shown("[data-newer]")), false);
+	await b.click('[data-edit-repo="shop"]');
+	await b.click("[data-switch-checkout]");
 	await b.wait(shown('[data-checkout="local/checkout"]'));
 	const first = "[data-checkout]";
 	assert.match(await b.text(first), /local\/checkout/);
 	assert.match(await b.text(first), /2030/);
-	assert.match(await b.text(first), /1 Commit/);
+	assert.match(await b.text(first), /17 Commits/);
+	assert.equal(
+		await b.evaluate(`document.querySelector('[aria-current=true][data-checkout]')?.dataset.checkout`),
+		"local/checkout",
+	);
+	await offPage(b);
 	await shot(b, "switch");
 	await b.click(first);
 	await b.click("[data-save-repos]");
@@ -1220,6 +1248,26 @@ it("adds the primary checkout immediately and changes the draft to a linked chec
 	await b.click("[data-save-repos]");
 	await b.wait(shown('[data-edit-repo="shop"]'));
 	assert.match(await b.text('[data-edit-repo="shop"]'), /main/);
+	async function readd() {
+		await b.click('[data-repo-menu="shop"]');
+		await b.click("[data-remove-repo]");
+		await b.click("[data-confirm-remove]");
+		await b.wait(`!document.querySelector('[data-confirm-remove]')`);
+		await b.click("[data-add-repo]");
+		await b.click('[data-candidate="studio/shop"]');
+		await b.wait(shown('[data-edit-repo="shop"]'));
+	}
+	await readd();
+	assert.equal(await b.evaluate(shown("[data-keep-branch]")), true);
+	await b.click("[data-keep-branch]");
+	await b.wait(`!document.querySelector('[data-newer]')`);
+	assert.match(await b.text('[data-edit-repo="shop"]'), /main/);
+	await b.reload();
+	await readd();
+	assert.equal(await b.evaluate(shown("[data-newer]")), false);
+	git("-C", next, "branch", "-m", "local/changed");
+	await readd();
+	assert.match(await b.text("[data-newer]"), /local\/changed/);
 });
 
 it("asks before adding a linked worktree without a primary checkout", BROWSER, async () => {

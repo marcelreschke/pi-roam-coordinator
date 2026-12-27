@@ -57,7 +57,12 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
 		things.kind === "ready"
 			? things.rows.map((row) => idOf(CoordinatorKind, row)).find((id) => id !== undefined)
 			: undefined;
-	const hold = useThing(CoordinatorKind, workspace, coordinator, COORDINATOR_READ);
+	const hold = useThing(
+		CoordinatorKind,
+		workspace,
+		route.value.kind === "settings" ? undefined : coordinator,
+		COORDINATOR_READ,
+	);
 	if (route.value.kind === "settings")
 		return (
 			<SettingsScreen name={props.name} target={target ?? { kind: "workspace", workspace }} workspace={workspace} />

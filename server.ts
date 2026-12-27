@@ -180,6 +180,9 @@ export default defineFacet((host, self) => {
 				}
 				return placed;
 			}
+			function preference(machine: string, folder: string, base: string, branch: string) {
+				return { coordinator, choice: JSON.stringify([machine, folder, base, branch]) };
+			}
 			async function device(root: Ctx<PiRoamPrincipal>) {
 				const who = await person(root);
 				const access = await root.get(OwnerAccess, {
@@ -226,10 +229,23 @@ export default defineFacet((host, self) => {
 						if (deviceInfo.machine !== machine || !deviceInfo.roots.includes(folder)) return [];
 						return savedCheckouts(deviceInfo.local, folder, root);
 					}, ctx),
+				keepBranch: ({ machine, folder, base, branch }, ctx) =>
+					host().root(async (root) => {
+						const info = await device(root);
+						if (info.machine !== machine || !info.roots.includes(folder))
+							throw invalid("args", "Repository unavailable");
+						return store.keep(preference(machine, folder, base, branch), root);
+					}, ctx),
 				catalog: (_, ctx) =>
 					host().root(async (root) => {
 						const { local, machine, roots } = await device(root);
-						return catalog(local, machine, roots, root);
+						const result = await catalog(local, machine, roots, root);
+						for (const c of result.local) {
+							if (!c.branch || !c.newer) continue;
+							const key = preference(machine, c.folder, c.branch, c.newer);
+							if ((await store.kept.one.page(key, 1, root)).items.length) delete c.newer;
+						}
+						return result;
 					}, ctx),
 				cloneRepo: ({ github, parent }, ctx) =>
 					host().root(async (root) => {

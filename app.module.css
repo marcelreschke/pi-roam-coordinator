@@ -642,3 +642,28 @@ a.goal:hover {
 .repoActions > [data-remove-repo] {
 	margin-inline-end: auto;
 }
+.repoLine {
+	display: flex;
+	align-items: center;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+.repoLine .repoSummary {
+	border: 0;
+	flex: 1;
+}
+.repoResults {
+	max-block-size: min(40vh, 21rem);
+	overflow: auto;
+}
+.repoResults .repoSummary,
+.repoEditor .repoSummary {
+	inline-size: 100%;
+	padding-block: 10px;
+}
+.repoResults [data-linked] {
+	padding-inline-start: 32px;
+}
+.repoEditor [data-clone-failed] {
+	color: var(--semantic-color-text-negative);
+	font: var(--semantic-typography-ui-secondary);
+}

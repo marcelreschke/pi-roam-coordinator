@@ -5,7 +5,8 @@ import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
 // screenshots there. Runs only with `CHROMIUM_BIN`.
 
 import assert from "node:assert/strict";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
@@ -74,6 +75,22 @@ let page: OpenedPage;
 
 beforeEach(async () => {
 	plugin = await pluginCopy();
+	// Never run the signed-in gh in a browser test. The copied plugin invokes only this fixture.
+	const file = join(plugin, "catalog.ts");
+	const source = await readFile(file, "utf8");
+	const fake = join(plugin, "gh.cjs");
+	await writeFile(
+		fake,
+		`const [verb,sub,url,folder]=process.argv.slice(2);
+if(verb==='api'){
+if(process.argv.includes('user'))console.log('marcel');else for(const [github,description] of [['studio/shop','Webshop'],['studio/mobile','Mobile App'],['marcel/notes','Dokumentation'],['studio/broken','Testprojekt']])console.log(JSON.stringify({github,description,push:true,main:'main'}));
+}else if(verb==='repo'&&sub==='clone'&&url.endsWith('studio/mobile')&&folder.includes('/pi-roam-test-')){
+const git=(...args)=>require('node:child_process').execFileSync('git',args,{cwd:folder});git('init','-q','-b','main');git('remote','add','origin',url);
+}else process.exit(1);`,
+	);
+	const patched = source.replaceAll('["gh",', `[${JSON.stringify(process.execPath)},${JSON.stringify(fake)},`);
+	assert.ok(!patched.includes('"gh"'));
+	await writeFile(file, patched);
 });
 
 afterEach(async () => {
@@ -983,6 +1000,14 @@ for (const mode of ["Coding", "standalone"])
 		await b.click("[data-cancel-repo]");
 		assert.equal(await b.evaluate(`document.activeElement?.dataset.editRepo`), "Kitchen");
 		await b.click("[data-add-repo]");
+		await b.wait(shown("[data-repo-search]"));
+		assert.equal(await b.evaluate(shown(REPO_INPUT)), false);
+		await b.click(picker);
+		await b.wait(`document.querySelector('[role=listbox]')?.textContent.includes(${JSON.stringify(world.t.home)})`);
+		await b.settled("[role=dialog]");
+		await b.click("[role=listbox] [data-command-row]");
+		await b.wait(`!document.querySelector('[role=dialog]')`);
+		await b.click('[data-edit-repo="home"]');
 		const point = await b.evaluate<object>("({x:innerWidth-50,y:innerHeight/2})");
 		await b.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
 		await shot(b, `hover-${mode}`);
@@ -1006,7 +1031,9 @@ for (const mode of ["Coding", "standalone"])
 				selector,
 			);
 		}
-		await b.type(REPO_INPUT, "Archive");
+		await b.click(REPO_INPUT);
+		await b.evaluate(`document.activeElement.select()`);
+		await b.call("Input.insertText", { text: "Archive" });
 		await b.type(PURPOSE, "Old notes");
 		await b.click(picker);
 		await b.wait(`document.querySelector('[role=listbox]')?.textContent.includes(${JSON.stringify(world.t.home)})`);
@@ -1062,11 +1089,81 @@ it("shows full paths, changes the default and removes only the chosen repo", BRO
 	await b.click("[data-save-repos]");
 	await b.wait(`document.querySelector('[data-edit-repo]')?.dataset.editRepo==='Kasse'`);
 	assert.deepEqual(await repoNames(b), ["Kasse", "Shop", "Notizen"]);
-	await b.click('[data-edit-repo="Shop"]');
+	await b.click('[data-repo-menu="Shop"]');
 	await b.click("[data-remove-repo]");
 	await b.click("[data-confirm-remove]");
 	await b.wait(
 		`!document.querySelector('[data-confirm-remove]') && document.querySelectorAll('[data-edit-repo]').length===2`,
 	);
 	assert.deepEqual(await repoNames(b), ["Kasse", "Notizen"]);
+});
+
+it("searches GitHub and local projects, picks worktrees, clones explicitly and adds online", BROWSER, async () => {
+	const { world, b, tea } = await defaultsCase("unset");
+	const editor = await person(world.t, { name: "Erin", role: "editor", in: [tea.place] }, context);
+	await assert.rejects(
+		coordinating(world, editor, tea, (ref, ctx) => withTicks(ref, "configure")!.catalog({}, ctx)),
+		/owner/,
+	);
+	const root = join(world.t.home, "projects");
+	for (const [name, url] of [
+		["shop", "git@github.com:studio/shop.git"],
+		["shop-alt", "https://github.com/studio/shop"],
+		["archive", ""],
+	] as const) {
+		const cwd = join(root, name);
+		await mkdir(cwd, { recursive: true });
+		const git = (...args: string[]) => execFileSync("git", args, { cwd });
+		git("init", "-q", "-b", "main");
+		git("-c", "user.name=A", "-c", "user.email=a@example.com", "commit", "--allow-empty", "-qm", "Initial");
+		if (url) git("remote", "add", "origin", url);
+		if (name === "shop") git("worktree", "add", "-qb", "feature/cart", join(root, "shop-cart"));
+	}
+	async function pick(github: string) {
+		await b.click("[data-add-repo]");
+		await b.click(`[data-candidate="${github}"]`);
+	}
+	await b.click("[data-add-repo]");
+	await b.wait(shown('[data-candidate="studio/shop"]'));
+	await b.settled("[data-things-thing-settings]");
+	await shot(b, "search");
+	assert.match(await b.text("[data-coordinator-settings]"), /archive/);
+	await b.type("input[data-repo-search], [data-repo-search] input", "shop");
+	assert.equal(await b.evaluate(shown('[data-candidate="studio/mobile"]')), false);
+	await b.click('[data-candidate="studio/shop"]');
+	await b.wait(shown('[data-checkout="feature/cart"]'));
+	await shot(b, "multiple");
+	await b.click('[data-checkout="feature/cart"]');
+	await b.wait(shown('[data-edit-repo="shop"]'));
+	assert.match(await b.text('[data-edit-repo="shop"]'), /feature\/cart/);
+	await pick("studio/mobile");
+	await b.wait(shown("[data-clone]"));
+	await shot(b, "no-clone");
+	await b.click("[data-online]");
+	await b.wait(shown('[data-edit-repo="mobile"]'));
+	await b.click('[data-repo-menu="mobile"]');
+	await b.click("[data-get-copy]");
+	await b.click("[data-clone]");
+	await b.wait(`document.querySelector('[data-edit-repo="mobile"]')?.textContent.includes('~/projects/mobile')`);
+	await pick("marcel/notes");
+	await b.click("[data-online]");
+	await b.wait(shown('[data-edit-repo="notes"]'));
+	await b.reload();
+	await b.wait(shown('[data-edit-repo="notes"]'));
+	assert.deepEqual(await repoNames(b), ["shop", "mobile", "notes"]);
+	await b.settled("[data-things-thing-settings]");
+	await shot(b, "github-three");
+	await b.size(PHONE);
+	await b.evaluate(`document.querySelector('[data-edit-repo="mobile"]').scrollIntoView({block:'center'})`);
+	await b.settled("[data-coordinator-settings]");
+	await shot(b, "github-narrow");
+	await b.size({ ...DESKTOP, height: 1250 });
+	await pick("studio/broken");
+	await b.click("[data-clone]");
+	await b.wait(shown("[data-clone-failed]"));
+	await shot(b, "failed-clone");
+	await b.click("[data-cancel-search]");
+	await b.click('[data-repo-menu="notes"]');
+	await b.click("[data-make-default]");
+	await b.wait(`document.querySelector('[data-edit-repo]')?.dataset.editRepo==='notes'`);
 });

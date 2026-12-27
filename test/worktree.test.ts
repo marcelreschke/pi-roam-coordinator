@@ -23,6 +23,7 @@ import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import { envPathsOn, OneThing } from "@earendil-works/pi-roam/v1/server";
 import { callAnswer, ids, person, TEST_MODEL_PROVIDER, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { FIRST_LIMIT, type Started, type WorktreeAsk } from "../contract.ts";
+import { effectiveEntries } from "../store.ts";
 import { nameOf, repositoryName, worktreesFolder } from "../worktree.ts";
 import {
 	asAgents,
@@ -40,6 +41,23 @@ import {
 	type World,
 	worldOf,
 } from "./world.ts";
+
+it("keeps online entries and branch metadata after a legacy edit", () => {
+	const machine = ids.thing("device", Machine);
+	const local = { name: "Shop", purpose: "Store", machine, folder: ids.folder("/shop") };
+	const entries = [
+		{ name: "Docs", purpose: "Read", machine, github: "org/docs" },
+		{ ...local, branch: "release" },
+	];
+	assert.deepEqual(effectiveEntries([local], entries), entries);
+	const edited = [{ ...local, purpose: "New" }];
+	assert.deepEqual(effectiveEntries(edited, entries), [entries[0], { ...edited[0], branch: "release" }]);
+	assert.deepEqual(effectiveEntries([], entries), [entries[0]]);
+	assert.deepEqual(effectiveEntries([{ ...local, folder: ids.folder("/other") }], entries)[1], {
+		...local,
+		folder: ids.folder("/other"),
+	});
+});
 
 describe("a worktree's name", () => {
 	it("is its text in small Latin letters and digits, bounded", () => {
@@ -291,6 +309,48 @@ describe("a thread with a worktree", () => {
 			/is not offered/,
 		);
 		assert.deepEqual([left(), await names(tea)], [NOTHING, ["Coordinator"]]);
+	});
+	it("starts GitHub-only work in scratch even with a folder default and refuses worktrees", async () => {
+		const tea = await coordinatorIn(repository);
+		const entry = { name: "Docs", purpose: "Read", machine: await thisDevice(), github: "org/docs" };
+		await coordinating(world, world.owner, tea, (ref, ctx) =>
+			withTicks(ref, "configure")!.saveEntries({ entries: [entry], expected: [] }, ctx),
+		);
+		await assert.rejects(started(tea, {}), /clone/i);
+		assert.deepEqual(await names(tea), ["Coordinator"]);
+		const { thread } = await started(tea, undefined, [
+			callAnswer("bash", { command: "test ! -e web/page.txt && echo EMPTY" }),
+			"Finished.",
+		]);
+		const said = await saidIn(world, thread, (t) => t.includes("Finished."), "answer");
+		assert.match(said, /org\/docs/);
+		assert.match(said, /toolResult: EMPTY/);
+		const manual = await coordinating(world, world.owner, tea, (ref, ctx) =>
+			withTicks(ref, "configure")!.openRepo({ repo: entry.name }, ctx),
+		);
+		assert.ok((await names(tea)).includes(entry.github));
+		assert.equal(await asAgents(world, tea, manual.thread, async (ref) => ref.online.value), entry.github);
+	});
+	it("uses the saved local branch unless a worktree base was supplied", async () => {
+		const tea = await coordinatorIn(repository);
+		git("switch", "--quiet", "-c", "release");
+		const entry = {
+			name: "Shop",
+			machine: await thisDevice(),
+			folder: repository as FolderPath,
+			purpose: "Shop",
+			branch: "release",
+			main: "main",
+		};
+		const save = (expected: (typeof entry)[]) =>
+			coordinating(world, world.owner, tea, (ref, ctx) =>
+				withTicks(ref, "configure")!.saveEntries({ entries: [entry], expected }, ctx),
+			);
+		await save([]);
+		git("switch", "--quiet", "main");
+		await assert.rejects(save([{ ...entry, branch: "main" }]), /Repositories changed/);
+		assert.equal((await started(tea, {})).worktree?.base, "refs/heads/release");
+		assert.equal((await started(tea, { base: "HEAD" })).worktree?.base, "refs/heads/main");
 	});
 	it("selects a named folder before the first tool call, rejects ambiguity and lists choices", async () => {
 		const tea = await coordinatorIn(folder);

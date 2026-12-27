@@ -80,13 +80,29 @@ someone the chat's session alone was shared with. Their role in the place decide
 
 ## Repositories and worktrees
 
-In Settings → Coordinator → Repos, add named folders and their purpose. These are visible to workspace members;
-only add trusted folders. Until configured, `default` follows Session defaults, and New thread keeps the usual composer. Settings previews the inherited location. Choose a row to edit it or make it the default. Adding a folder keeps an inherited folder first unless you choose otherwise. Save applies the edit; removal requires confirmation. If Session defaults specify scratch, a fresh scratch folder remains a separate choice, never a saved path. Once configured,
-the first folder is the default. New thread opens an empty session in the chosen folder before composing. A folder need not be a git repo.
+In Settings → Coordinator → Repositories, **Add repository** searches local Git projects and the Pi owner's
+personal and writable GitHub repositories (including private ones, most recently pushed first). Only the owner may
+use the catalog and clone on This device. It uses the existing `gh` sign-in for github.com, never stores a token,
+and runs read-only CLI commands until you explicitly choose **Clone to**. Without `gh` you still have local results.
+**Choose another folder** works for other machines and non-Git folders. Choosing adds the entry immediately. Only add
+trusted folders: entries are shared with workspace members and their agents. Use the row menu to edit, set the default,
+or remove an entry. Removal never deletes files. A failed clone may leave a folder to inspect.
+
+Discovery checks `origin` (HTTPS or SSH), grouping worktrees by checkout. It checks up to 32 configured locations,
+their siblings and common folders under home (`dev/projects`, `projects`, `code`, `src`, `repos`, `Developer`, `dev`),
+up to 256 children per folder and 512 in total, never following directory symlinks. The proposed clone destination
+is a new folder beside the most projects. Another existing checkout can be selected instead. Use **Without a local
+copy** for issues, pull requests, reviews and research in scratch; both manual and delegated threads get the GitHub
+name. Choose **Get local copy** later before changing or testing code. GitHub access for agents depends on their
+own tools and permissions.
+
+Until configured, `default` follows Session defaults and New thread keeps the usual composer. Adding an entry keeps
+an inherited folder first. If Session defaults specify scratch it remains an extra choice. The first saved entry is
+the default, including when online-only. New thread opens an empty session at the selected location before composing.
 
 The coordinator reads `look().repos` and chooses `repo` by name, asking when unclear. It is instructed to request
 `worktree: {}` for code changes, not forced to. Optional `name` and `base` select the branch stem and starting point
-(default `HEAD`, no fetch). Worktrees go beside Pi's scratch folders. Each thread gets one target. The list shows
+(default the selected checkout’s saved branch or `HEAD`, no fetch; override the local branch under Edit). Worktrees go beside Pi's scratch folders. Each thread gets one target. The list shows
 its starting folder name and any branch created for it, not later manual changes. For resolved threads, Check worktree
 compares the branch with the specified base. HEAD means the original branch (or starting commit if detached). A squash or rebase
 can still show as unmerged. The check never removes work. A failed start attempts cleanup only before session creation. It leaves changed files for manual inspection.
@@ -96,7 +112,7 @@ by Alisher Isroilov (IsroilovA), revision `0064c833b252df9ad846337479ac3fa4272a4
 
 ## Limits
 
-- It knows nothing of pull requests, and it sends no notifications.
+- It has no pull request feed and sends no notifications.
 - Work beyond the limit waits in the coordinator's head, not in the list.
 - What the coordinator and the threads do well depends on the model: they are told how to work, not made to.
 - Only a run whose end the plugin saw is reported. What a thread did while the plugin was off, or in another place, isn't

@@ -40,7 +40,7 @@ function start(coordinator: CoordinatorId) {
 			"short name people recognize the work by; `brief` what to do, what it needs to know and what the result should " +
 			"be (it sees none of this conversation); `words` the person's own words, unchanged, only when all of what they wrote is this one thread's; leave it out when you split a message; `model` only " +
 			"when a person asked for one (ids from pi__providers__model_provider__models). Its report comes to you by " +
-			"itself when its run ends. Refused while as many threads work as the workspace allows, and remembered: you hear when there is room. Choose `repo` by name from look().repos using its purpose; ask the person if unclear. One thread per repo. For code changes in git always request `worktree: {}` (optional `name` and `base`, default HEAD, local refs only). Answers `{ thread, worktree? }`.",
+			"itself when its run ends. Refused while as many threads work as the workspace allows, and remembered: you hear when there is room. Choose `repo` by name from look().repos using its purpose; ask the person if unclear. One thread per repo. For code changes in git always request `worktree: {}` (optional `name` and `base`, default saved branch or HEAD, local refs only). GitHub-only repos run in scratch for issues, PRs, reviews or research. Ask the person to clone before changing or testing code. Answers `{ thread, worktree? }`.",
 		parameters: obj(Brief),
 		structuredOutputSchema: Started,
 		scope: "main",
@@ -74,7 +74,7 @@ function reading(coordinator: CoordinatorId): readonly HarnessTool[] {
 		defineTool({
 			name: toolName("look"),
 			description:
-				"The workspace's repos (name, machine, folder and purpose; a choice without a folder means a fresh empty scratch folder) and threads as they stand, the last active first: `state` working, asking (it waits for a person's answer), idle, failed or stopped, " +
+				"The workspace's repos (name and purpose; optional machine, folder, github owner/repo, chosen branch and default main; no folder means scratch) and threads as they stand, the last active first: `state` working, asking (it waits for a person's answer), idle, failed or stopped, " +
 				"`line` where each says it stands, `resolved`, who started it (people start threads too); and `limit`, how " +
 				"many may work at once, with `working`, how many do. Sessions people made Private are not among them.",
 			parameters: obj({}),

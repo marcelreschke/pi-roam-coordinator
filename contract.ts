@@ -117,7 +117,49 @@ export const Repo = obj({
 });
 export type Repo = Static<typeof Repo>;
 export const Repos = arr(Repo);
-const RepoChoice = union([Repo, obj({ name: RepoName, purpose: str() })]);
+// A saved entry may be GitHub-only. Keep Repo and Repos (the old directories table) unchanged.
+export const GitHubName = str({ max: 141, pattern: "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$" });
+export const Entry = obj({
+	name: RepoName,
+	purpose: str({ max: PURPOSE_MAX, pattern: "^[^\\r\\n]*$" }),
+	machine: MachineId,
+	folder: opt(FolderPath),
+	github: opt(GitHubName),
+	branch: opt(str({ min: 1, max: 255 })),
+	main: opt(str({ min: 1, max: 255 })),
+});
+export type Entry = Static<typeof Entry>;
+export const Entries = arr(Entry);
+export function uniqueEntry(rows: readonly Entry[], entry: Entry) {
+	const taken = (name: string) => rows.some((row) => row.name.toLowerCase() === name.toLowerCase());
+	const base = entry.github && taken(entry.name) ? entry.github : entry.name;
+	let name = base.slice(0, REPO_NAME_MAX).trimEnd();
+	for (let n = 2; taken(name); n++) {
+		const suffix = `-${n}`;
+		name = base.slice(0, REPO_NAME_MAX - suffix.length).trimEnd() + suffix;
+	}
+	return { ...entry, name };
+}
+
+export const Checkout = obj({
+	folder: FolderPath,
+	branch: opt(str()),
+	github: opt(GitHubName),
+	main: opt(str()),
+	group: FolderPath,
+});
+export type Checkout = Static<typeof Checkout>;
+export const RemoteRepo = obj({ github: GitHubName, description: str(), main: str() });
+export type RemoteRepo = Static<typeof RemoteRepo>;
+export const Catalog = obj({
+	machine: MachineId,
+	parent: FolderPath,
+	local: arr(Checkout),
+	remote: arr(RemoteRepo),
+	status: oneOf("ok", "missing", "signedOut", "failed"),
+});
+export type Catalog = Static<typeof Catalog>;
+const RepoChoice = union([Entry, obj({ name: RepoName, purpose: str() })]);
 export type RepoChoice = Static<typeof RepoChoice>;
 export const Threads = obj({
 	repos: arr(RepoChoice),
@@ -191,13 +233,18 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 	version: 1,
 	override: true,
 	state: {
+		online: union([GitHubName, nul()]),
 		repos: Repos,
+		entries: Entries,
 		goal: union([Goal, nul()]),
 		session: union([SessionId, nul()]),
 		limit: union([int({ min: 1, max: LIMIT_MAX }), nul()]),
 		threads: listOf(ThreadNote),
 	},
 	methods: {
+		catalog: method(obj({}), Catalog),
+		cloneRepo: method(obj({ github: GitHubName, parent: FolderPath }), Checkout),
+		saveEntries: method(obj({ entries: Entries, expected: Entries }), nul()),
 		setRepos: method(obj({ repos: Repos, expected: opt(Repos) }), nul()),
 		setGoal: method(obj({ goal: Goal }), nul()),
 		setLimit: method(obj({ limit: int({ min: 1, max: LIMIT_MAX }) }), nul()),
@@ -227,7 +274,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["goal", "session", "limit", "threads", "repos"],
+			gives: ["goal", "session", "limit", "threads", "repos", "entries", "online"],
 			atLeast: viewer,
 		},
 		mark: {
@@ -249,7 +296,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 		},
 		configure: {
 			label: messages.message("tickConfigure"),
-			gives: ["mark", "setGoal", "setLimit", "setRepos", "openRepo"],
+			gives: ["mark", "setGoal", "setLimit", "setRepos", "openRepo", "catalog", "cloneRepo", "saveEntries"],
 			atLeast: { people: editor, agents: admin },
 		},
 	},

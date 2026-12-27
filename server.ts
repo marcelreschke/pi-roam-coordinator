@@ -2,14 +2,25 @@
 // Coordinator and session defaults), the Coordinator (its session made right after it) and the list of what a workspace
 // and its threads made.
 
-import { defineFacet, forbidden, invalid, type SessionId, Workspace } from "@earendil-works/pi-roam/v1";
-import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import {
+	type Ctx,
+	defineFacet,
+	type FolderPath,
+	forbidden,
+	idOf,
+	invalid,
+	type PiRoamPrincipal,
+	type SessionId,
+	Workspace,
+} from "@earendil-works/pi-roam/v1";
+import { Machine, type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import {
 	callerKey,
 	callerOf,
 	Gives,
 	OneThing,
+	OwnerAccess,
 	type Requirement,
 	ServerRuntime,
 	serveSelections,
@@ -23,6 +34,7 @@ import {
 	machineAnswer,
 	machineTick,
 	placedLocation,
+	reachMachine,
 } from "@earendil-works/pi-roam/v1/server/environments";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { nearestDefaults, SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
@@ -31,12 +43,14 @@ import {
 	type SessionDefaults,
 	SessionDefaultsKind,
 } from "@earendil-works/pi-roam/v1/sessions";
+import { catalog, cloneRepo } from "./catalog.ts";
 import {
 	COORDINATOR_SWITCHES,
 	CoordinatedWorkspace,
 	CoordinatorApp,
 	CoordinatorKind,
 	CoordinatorToolsKind,
+	type Entry,
 	FIRST_LIMIT,
 	Results,
 	type ThreadNote,
@@ -46,7 +60,7 @@ import { keepOwnSession, ownSessionRemoved } from "./own-session.ts";
 import { coordinatorPlugin } from "./plugin.ts";
 import { deliver, ended, serveReports } from "./reports.ts";
 import type { Known } from "./standing.ts";
-import { CoordinatorStore, NOTES_MAX, serveStore, targetsOf } from "./store.ts";
+import { CoordinatorStore, effectiveEntries, NOTES_MAX, serveStore, targetsOf } from "./store.ts";
 import { answers, inspect, look, note, openRepo, read, resolve, start, stop, tell } from "./threads.ts";
 import { Turns } from "./turns.ts";
 
@@ -130,7 +144,98 @@ export default defineFacet((host, self) => {
 				row ??= readRow();
 				return row;
 			};
+			async function person(root: Ctx<PiRoamPrincipal>) {
+				const own = (await store.coordinators.one.page({ coordinator }, 1, root)).items[0];
+				if (own?.place !== workspace || caller.kind !== "person")
+					throw forbidden("Edit repos in Coordinator settings");
+				return caller;
+			}
+			async function validate<T extends Entry>(entries: readonly T[], root: Ctx<PiRoamPrincipal>) {
+				const who = await person(root);
+				const names = new Set<string>();
+				const placed: T[] = [];
+				for (const entry of entries) {
+					const key = entry.name.trim().toLowerCase();
+					if (!key || entry.name !== entry.name.trim() || names.has(key))
+						throw invalid("args", `Blank or duplicate repo name: ${entry.name}`);
+					names.add(key);
+					const { machine, folder, github, branch } = entry;
+					if (!folder && !github) throw invalid("args", "Choose a folder or a GitHub repository");
+					if (
+						branch &&
+						(/[\s~^:?*[\\]/.test(branch) ||
+							branch.startsWith("-") ||
+							branch.includes("..") ||
+							branch.includes("@{"))
+					)
+						throw invalid("args", "Invalid branch");
+					checkMachine(
+						machine,
+						who,
+						await machineAnswer(await root.get(Things, {}), workspace, machine, who, root),
+					);
+					placed.push(
+						folder ? { ...entry, ...(await placedLocation(workspace, { machine, folder }, root)) } : entry,
+					);
+				}
+				return placed;
+			}
+			async function device(root: Ctx<PiRoamPrincipal>) {
+				const who = await person(root);
+				const access = await root.get(OwnerAccess, {
+					callerKey: callerKey({ kind: "person", person: who.person, name: "" }),
+				});
+				if (!access.owner.value) throw forbidden("Only the Pi owner may use the machine's GitHub account");
+				const thing = (await root.get(OneThing, { kind: ThisDevice.name })).thing.value;
+				const machine = thing && idOf(Machine, { thing, kind: ThisDevice.name, implements: Machine.name });
+				if (!machine) throw invalid("args", "No local machine");
+				const things = await root.get(Things, {});
+				checkMachine(machine, who, await machineAnswer(things, workspace, machine, who, root));
+				const local = await reachMachine(things, acting.keep(), workspace, machine, root);
+				if (!local) throw invalid("args", "Local machine unavailable");
+				const saved = (await store.directories.one.page({ coordinator }, 1, root)).items[0]?.repos ?? [];
+				const roots: FolderPath[] = saved.filter((r) => r.machine === machine).map((r) => r.folder);
+				const { location } = await nearestDefaults(workspace, root);
+				if (location?.kind === "folder" && location.location.machine === machine)
+					roots.push(location.location.folder);
+				return { local, machine, roots };
+			}
 			return {
+				online: () =>
+					caller.kind === "agent"
+						? self.derive(
+								[self.liveQuery(store.online.one, { coordinator, session: caller.session }, { first: 1 })],
+								([{ rows }]) => rows[0]?.github ?? null,
+							)
+						: self.derive([theRow()], () => null),
+				entries: () =>
+					self.derive(
+						[
+							theRow(),
+							self.liveQuery(store.directories.one, { coordinator }, { first: 1 }),
+							self.liveQuery(store.library.one, { coordinator }, { first: 1 }),
+						],
+						([own, dirs, library]) =>
+							own === null || caller.kind !== "person"
+								? []
+								: effectiveEntries(dirs.rows[0]?.repos ?? [], library.rows[0]?.entries),
+					),
+				catalog: (_, ctx) =>
+					host().root(async (root) => {
+						const { local, machine, roots } = await device(root);
+						return catalog(local, machine, roots, root);
+					}, ctx),
+				cloneRepo: ({ github, parent }, ctx) =>
+					host().root(async (root) => {
+						const { local, machine, roots } = await device(root);
+						return cloneRepo(local, machine, roots, github, root, parent);
+					}, ctx),
+				saveEntries: ({ entries, expected }, ctx) =>
+					host().root(async (root) => {
+						const placed = await validate(entries, root);
+						return store.saveEntries({ coordinator, entries: placed, expected }, root);
+					}, ctx),
+
 				repos: () =>
 					self.derive(
 						[theRow(), self.liveQuery(store.directories.one, { coordinator }, { first: 1 })],
@@ -138,24 +243,7 @@ export default defineFacet((host, self) => {
 					),
 				setRepos: ({ repos, expected }, ctx) =>
 					host().root(async (root) => {
-						const own = (await store.coordinators.one.page({ coordinator }, 1, root)).items[0];
-						if (own?.place !== workspace || caller.kind !== "person")
-							throw forbidden("Edit repos in Coordinator settings");
-						const names = new Set<string>();
-						const placed = [];
-						for (const repo of repos) {
-							const key = repo.name.trim().toLowerCase();
-							if (!key || repo.name !== repo.name.trim() || names.has(key))
-								throw invalid("args", `Blank or duplicate repo name: ${repo.name}`);
-							names.add(key);
-							const { machine, folder } = repo;
-							checkMachine(
-								machine,
-								caller,
-								await machineAnswer(await root.get(Things, {}), workspace, machine, caller, root),
-							);
-							placed.push({ ...repo, ...(await placedLocation(workspace, { machine, folder }, root)) });
-						}
+						const placed = await validate(repos, root);
 						return store.setRepos({ coordinator, repos: placed, expected }, root);
 					}, ctx),
 				goal: () => self.derive([theRow()], ([own]) => own?.goal ?? null),

@@ -265,7 +265,7 @@ function RepoStarts({
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const configure = held.can.configure;
-	const repos = useWatch(configure?.repos);
+	const repos = useWatch(configure?.entries);
 	const nearest = useNearestDefaults(workspace);
 	const scratch = nearest.kind === "ready" && nearest.defaults?.location?.kind === "scratch";
 	const [useScratch, setUseScratch] = useState(false);
@@ -280,7 +280,7 @@ function RepoStarts({
 					key={r.name}
 					data-open-repo={r.name}
 					hierarchy={index === 0 ? "primary" : "secondary"}
-					title={`${r.purpose} · ${r.folder}`}
+					title={[r.purpose, r.folder ?? r.github, r.branch].filter(Boolean).join(" · ")}
 					disabled={action.pending}
 					onClick={async () => {
 						const result = await action.run((ctx) => configure.openRepo({ repo: r.name }, ctx));

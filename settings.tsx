@@ -1,15 +1,20 @@
 // The Coordinator's Settings part: its goal, saved with Save, and how many threads may work at once, saved at the pick;
 // read only for a reader who doesn't configure it.
 
-import { Button, Field, Input, Stack, TextArea } from "@earendil-works/elanor-react";
-import { lastName, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { Button, Field, IconButton, Input, Stack, TextArea } from "@earendil-works/elanor-react";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import {
 	type Access,
 	AddIcon,
+	ArrowUpwardIcon,
+	CloudIcon,
+	DeleteIcon,
 	EditIcon,
 	ErrorLine,
 	FolderIcon,
+	Menu,
+	MoreHorizIcon,
 	PickRow,
 	RowList,
 	RowNote,
@@ -18,16 +23,26 @@ import {
 	type ThingSettingsProps,
 	useAction,
 	useMessages,
+	usePopup,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { LocationPicker, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useLayoutEffect, useRef, useState } from "react";
 import styles from "./app.module.css";
-import { type CoordinatorKind, GOAL_MAX, LIMIT_MAX, PURPOSE_MAX, REPO_NAME_MAX, type Repo } from "./contract.ts";
+import {
+	type CoordinatorKind,
+	type Entry,
+	GOAL_MAX,
+	LIMIT_MAX,
+	PURPOSE_MAX,
+	REPO_NAME_MAX,
+	uniqueEntry,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
+import { RepoSearch, suggestedName } from "./repo-search.tsx";
 
 /** What the part reads. */
-export const SETTINGS_READ = ["goal", "limit", "repos"] as const;
+export const SETTINGS_READ = ["goal", "limit", "entries"] as const;
 
 /** A Coordinator as Configure gives it. */
 type Configure = Access<typeof CoordinatorKind.contract, "configure">;
@@ -42,7 +57,7 @@ export function CoordinatorSettings({
 	readOnly,
 }: ThingSettingsProps<typeof CoordinatorKind, typeof SETTINGS_READ>) {
 	const { t } = useMessages(messages);
-	const { goal, limit, repos } = held.data;
+	const { goal, limit, entries: repos } = held.data;
 	const nearest = useNearestDefaults(workspace);
 	if (goal === null || limit === null)
 		return <RowNote data={{ "data-coordinator-settings": "" }}>{t("guestNote")}</RowNote>;
@@ -122,23 +137,18 @@ function LimitPick({ limit, configure }: { readonly limit: number; readonly conf
 	);
 }
 
-function suggestedName(folder: string) {
-	const name = lastName(folder)
-		.replace(/[\r\n]/g, " ")
-		.trim();
-	return name.slice(0, REPO_NAME_MAX).trimEnd() || "default";
-}
-
 // A single editor owns the list it opened on. Never merge an incoming list into a pending save.
 type Draft = {
 	index: number;
-	expected: Repo[];
-	rows: Repo[];
+	expected: Entry[];
+	rows: Entry[];
 	name: string;
 	purpose: string;
 	location: Location | null;
 	first: boolean;
 	remove: boolean;
+	search: boolean;
+	branch: string;
 };
 function Folders({
 	nearest,
@@ -148,11 +158,12 @@ function Folders({
 }: {
 	nearest: ReturnType<typeof useNearestDefaults>;
 	workspace: WorkspaceId;
-	repos: readonly Repo[];
+	repos: readonly Entry[];
 	configure: Configure | undefined;
 }) {
 	const { t } = useMessages(messages);
 	const [draft, setDraft] = useState<Draft>();
+	const reorder = useAction(configure);
 	const section = useRef<HTMLElement>(null);
 	const restore = useRef<number | null>(null);
 	useLayoutEffect(() => {
@@ -163,12 +174,12 @@ function Folders({
 	}, [draft]);
 	const location = nearest.kind === "ready" ? nearest.defaults?.location : undefined;
 	const inherited = location?.kind === "folder" ? location.location : undefined;
-	const rows =
+	const rows: Entry[] =
 		draft?.rows ??
 		(!repos.length && inherited
 			? [{ ...inherited, name: suggestedName(inherited.folder), purpose: "" }]
 			: [...repos]);
-	function edit(index: number) {
+	function edit(index: number, mode: "edit" | "remove" | "search" = "edit") {
 		const row = rows[index];
 		setDraft({
 			index,
@@ -176,9 +187,11 @@ function Folders({
 			rows,
 			name: row?.name ?? "",
 			purpose: row?.purpose ?? "",
-			location: row ? { machine: row.machine, folder: row.folder } : null,
+			location: row?.folder ? { machine: row.machine, folder: row.folder } : null,
 			first: index === 0,
-			remove: false,
+			remove: mode === "remove",
+			search: mode === "search",
+			branch: row?.branch ?? "",
 		});
 	}
 	const editor =
@@ -212,38 +225,75 @@ function Folders({
 				if (draft?.index === i) return editor;
 				const details = (
 					<>
-						<FolderIcon />
+						{repo.folder ? <FolderIcon /> : <CloudIcon />}
 						<span className={styles.repoDetails}>
 							<span className={styles.repoTitle}>
 								<strong>{repo.name}</strong>
 								{i === 0 ? <span className={styles.repoDefault}>{t("repoDefault")}</span> : null}
 								{repo.purpose ? <span>{repo.purpose}</span> : null}
 							</span>
-							<span className={styles.repoPath} title={repo.folder}>
-								<LocationPicker workspace={workspace} value={repo} look="row" />
-							</span>
+							{repo.github || (repo.branch && repo.branch !== repo.main) ? (
+								<span className={styles.repoPath}>
+									{repo.github}
+									{repo.branch && repo.branch !== repo.main
+										? `${repo.github ? " · " : ""}${repo.branch}`
+										: null}
+									{!repo.folder ? ` · ${t("repoOnline")}` : null}
+								</span>
+							) : null}
+							{repo.folder ? (
+								<span className={styles.repoPath} title={repo.folder}>
+									<LocationPicker
+										workspace={workspace}
+										value={{ machine: repo.machine, folder: repo.folder }}
+										look="row"
+									/>
+								</span>
+							) : null}
 						</span>
 					</>
 				);
 				return configure ? (
-					<button
-						type="button"
-						className={styles.repoSummary}
-						title={t("repoEdit")}
-						data-edit-repo={repo.name}
-						key={`repo:${repo.name}`}
-						disabled={!!draft}
-						onClick={() => edit(i)}
-					>
-						{details}
-						<EditIcon />
-					</button>
+					<div className={styles.repoLine} key={`repo:${repo.name}`}>
+						<button
+							type="button"
+							className={styles.repoSummary}
+							title={t("repoEdit")}
+							data-edit-repo={repo.name}
+							disabled={!!draft || reorder.pending}
+							onClick={() => edit(i)}
+						>
+							{details}
+						</button>
+						<RepoMenu
+							entry={repo}
+							disabled={!!draft || reorder.pending}
+							edit={() => edit(i)}
+							getCopy={() => edit(i, "search")}
+							remove={saved ? () => edit(i, "remove") : undefined}
+							promote={
+								i > 0
+									? () =>
+											void reorder.run((ctx) =>
+												configure.saveEntries(
+													{
+														entries: [repo, ...rows.filter((_, index) => index !== i)],
+														expected: [...repos],
+													},
+													ctx,
+												),
+											)
+									: undefined
+							}
+						/>
+					</div>
 				) : (
 					<div className={styles.repoSummary} key={repo.name}>
 						{details}
 					</div>
 				);
 			})}
+			<ErrorLine text={reorder.error} />
 			{!configure ? null : draft ? (
 				draft.index === rows.length ? (
 					editor
@@ -254,7 +304,7 @@ function Folders({
 					data-add-repo=""
 					hierarchy="tertiary"
 					disabled={!saved && nearest.kind !== "ready"}
-					onClick={() => edit(rows.length)}
+					onClick={() => edit(rows.length, "search")}
 				>
 					{t("repoAdd")}
 				</Button>
@@ -281,15 +331,42 @@ function RepoEditor({
 	function change(patch: Partial<Draft>) {
 		if (!action.pending) update({ ...draft, ...patch });
 	}
-	async function save() {
-		const repos = rows.filter((_, i) => i !== index);
+	const prior = rows[index];
+	async function save(chosen?: Entry) {
+		const entries = rows.filter((_, i) => i !== index);
 		if (!remove) {
-			if (!location || !name.trim()) return;
-			repos.splice(first ? 0 : index, 0, { name: name.trim(), purpose: purpose.trim(), ...location });
+			let next: Entry;
+			if (chosen) next = prior ? { ...chosen, name: prior.name, purpose: prior.purpose } : uniqueEntry(rows, chosen);
+			else {
+				if (!prior || !name.trim()) return;
+				const changed = location && (location.machine !== prior.machine || location.folder !== prior.folder);
+				next = {
+					...(changed ? location : prior),
+					name: name.trim(),
+					purpose: purpose.trim(),
+					branch: draft.branch.trim() || undefined,
+				};
+			}
+			entries.splice(first ? 0 : index, 0, next);
 		}
-		const result = await action.run((ctx) => configure.setRepos({ repos, expected }, ctx));
+		const result = await action.run((ctx) => configure.saveEntries({ entries, expected }, ctx));
 		if (result.kind === "done") close(!remove && first ? 0 : index);
 	}
+	if (draft.search)
+		return (
+			<>
+				<RepoSearch
+					workspace={workspace}
+					configure={configure}
+					existing={prior}
+					rows={rows}
+					pending={action.pending}
+					choose={(entry) => void save(entry)}
+					cancel={() => close()}
+				/>
+				<ErrorLine text={action.error} />
+			</>
+		);
 	return (
 		<div className={styles.repoEditor}>
 			{remove ? (
@@ -325,7 +402,7 @@ function RepoEditor({
 					data-confirm-remove={remove ? "" : undefined}
 					data-save-repos={remove ? undefined : ""}
 					pending={action.pending}
-					disabled={!remove && (!name.trim() || !location)}
+					disabled={!remove && (!name.trim() || (!location && !prior?.github))}
 					onClick={() => void save()}
 				>
 					{t(remove ? "repoRemove" : "save")}
@@ -373,19 +450,34 @@ function RepoFields({
 					/>
 				</Field.Root>
 			</div>
+			{location ? (
+				<Field.Root>
+					<Field.Label>{t("repoBranch")}</Field.Label>
+					<Input
+						data-repo-branch=""
+						maxLength={255}
+						value={draft.branch}
+						placeholder={t("repoCurrent")}
+						disabled={pending}
+						onValueChange={(branch) => change({ branch })}
+					/>
+				</Field.Root>
+			) : null}
 			<RowList>
-				<ValueRow
-					label={t("repoFolder")}
-					control={
-						<LocationPicker
-							workspace={workspace}
-							empty={messages.message("repoChoose")}
-							look="row"
-							value={location}
-							onChange={pending ? undefined : (location) => change({ location })}
-						/>
-					}
-				/>
+				{location ? (
+					<ValueRow
+						label={t("repoFolder")}
+						control={
+							<LocationPicker
+								workspace={workspace}
+								empty={messages.message("repoChoose")}
+								look="row"
+								value={location}
+								onChange={pending ? undefined : (location) => change({ location, branch: "" })}
+							/>
+						}
+					/>
+				) : null}
 				{index > 0 ? (
 					<SwitchRow
 						label={t("repoMakeDefault")}
@@ -397,5 +489,64 @@ function RepoFields({
 				) : null}
 			</RowList>
 		</>
+	);
+}
+
+function RepoMenu({
+	entry,
+	edit,
+	remove,
+	promote,
+	getCopy,
+	disabled,
+}: {
+	entry: Entry;
+	edit: () => void;
+	remove?: (() => void) | undefined;
+	promote?: (() => void) | undefined;
+	getCopy: () => void;
+	disabled: boolean;
+}) {
+	const popup = usePopup();
+	const { t } = useMessages(messages);
+	return (
+		<Menu.Root popup={popup}>
+			<Menu.Trigger
+				render={
+					<IconButton
+						data-repo-menu={entry.name}
+						hierarchy="tertiary"
+						disabled={disabled}
+						aria-label={`${t("repoActions")}: ${entry.name}`}
+					>
+						<MoreHorizIcon />
+					</IconButton>
+				}
+			/>
+			<Menu.Portal>
+				<Menu.Positioner align="end" sideOffset={4}>
+					<Menu.Popup>
+						<Menu.Item icon={<EditIcon />} onClick={edit}>
+							{t("repoEdit")}
+						</Menu.Item>
+						{promote ? (
+							<Menu.Item data-make-default="" icon={<ArrowUpwardIcon />} onClick={promote}>
+								{t("repoMakeDefault")}
+							</Menu.Item>
+						) : null}
+						{!entry.folder ? (
+							<Menu.Item data-get-copy="" icon={<FolderIcon />} onClick={getCopy}>
+								{t("repoGet")}
+							</Menu.Item>
+						) : null}
+						{remove ? (
+							<Menu.Item data-remove-repo="" icon={<DeleteIcon />} onClick={remove}>
+								{t("repoRemove")}
+							</Menu.Item>
+						) : null}
+					</Menu.Popup>
+				</Menu.Positioner>
+			</Menu.Portal>
+		</Menu.Root>
 	);
 }

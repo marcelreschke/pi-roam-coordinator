@@ -24,13 +24,18 @@ import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import type { MachineKeep } from "@earendil-works/pi-roam/v1/server/environments";
 import { checkMachine, machineAnswer, placedLocation } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
-import { SessionControl, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import type { CoordinatorId, Repo, RepoChoice, Started, Target, ThreadLook, WorktreeAsk } from "./contract.ts";
+import {
+	type LocationChoiceInput,
+	SessionControl,
+	type SessionSummary,
+	SessionWorkspace,
+} from "@earendil-works/pi-roam/v1/sessions";
+import type { CoordinatorId, Entry, RepoChoice, Started, Target, ThreadLook, WorktreeAsk } from "./contract.ts";
 import { MAKER } from "./maker.ts";
 import { ThreadMessages } from "./own.ts";
 
 import { isHome, type Known, type Own, ownOf, placed, rowsOf, sessionsAt, standing } from "./standing.ts";
-import { NOTES_MAX, targetsOf } from "./store.ts";
+import { effectiveEntries, NOTES_MAX, targetsOf } from "./store.ts";
 import { BEFORE_ALL, briefText, lineOf } from "./words.ts";
 import { branchAt, inspectWorktree, type MadeWorktree, makeWorktree } from "./worktree.ts";
 
@@ -81,21 +86,26 @@ function inTurn<T>(
 	return acting.turns.in(givingTo(acting.coordinator), () => asCoordinator(acting, act, ctx));
 }
 
-function hasFolder(repo: RepoChoice): repo is Repo {
-	return "folder" in repo;
+function isEntry(repo: RepoChoice): repo is Entry {
+	return "machine" in repo;
 }
-async function choices({ store, coordinator }: Acting, own: Own, root: Ctx<PiRoamPrincipal>): Promise<RepoChoice[]> {
-	const saved = (await store.directories.one.page({ coordinator }, 1, root)).items[0]?.repos;
+async function savedEntries({ store, coordinator }: Acting, root: Ctx<PiRoamPrincipal>): Promise<Entry[]> {
+	const repos = (await store.directories.one.page({ coordinator }, 1, root)).items[0]?.repos ?? [];
+	const entries = (await store.library.one.page({ coordinator }, 1, root)).items[0]?.entries;
+	return effectiveEntries(repos, entries);
+}
+async function choices(acting: Acting, own: Own, root: Ctx<PiRoamPrincipal>): Promise<RepoChoice[]> {
+	const saved = await savedEntries(acting, root);
 	const { location } = await nearestDefaults(own.place, root);
 	// Scratch is a live choice, never a path stored in the list. Keep the saved default first.
 	if (location?.kind !== "folder") {
-		if (saved?.length && location === null) return saved;
-		const names = new Set(saved?.map((repo) => repo.name.toLowerCase()));
-		let name = saved?.length ? "scratch" : "default";
+		if (saved.length && location === null) return saved;
+		const names = new Set(saved.map((repo) => repo.name.toLowerCase()));
+		let name = saved.length ? "scratch" : "default";
 		for (let i = 2; names.has(name); i++) name = `scratch-${i}`;
-		return [...(saved ?? []), { name, purpose: "Fresh empty scratch folder for this thread; no repo" }];
+		return [...saved, { name, purpose: "Fresh empty scratch folder for this thread; no repo" }];
 	}
-	if (saved?.length) return saved;
+	if (saved.length) return saved;
 	const first = {
 		name: "default" as const,
 		purpose: "Session defaults",
@@ -125,19 +135,36 @@ export function start(acting: Acting, args: StartArgs, ctx: Ctx<PiRoamPrincipal>
 		const repo = args.repo === undefined ? repos[0] : repos.find((r) => r.name === args.repo);
 		if (!repo) throw invalid("args", `Unknown repo; choose ${repos.map((r) => r.name).join(", ")}`);
 		let target: MadeWorktree["location"] | undefined;
-		if (hasFolder(repo)) {
+		let location: LocationChoiceInput | undefined;
+		let brief = args.brief;
+		if (isEntry(repo)) {
 			const { machine, folder } = repo;
 			checkMachine(
 				machine,
 				acting.caller,
 				await machineAnswer(await root.get(Things, {}), own.session, machine, acting.caller, root),
 			);
-			target = await placedLocation(own.place, { machine, folder }, root);
+			if (folder !== undefined) {
+				target = await placedLocation(own.place, { machine, folder }, root);
+				location = { kind: "folder", location: target };
+			} else {
+				if (!repo.github) throw invalid("args", "No folder or GitHub repo");
+				if (args.worktree)
+					throw invalid("args", `Ask the person to clone ${repo.github} before requesting a worktree.`);
+				location = { kind: "scratch", machine };
+				brief = `GitHub-only repository: ${repo.github}. You are in scratch for issues, pull requests, reviews or research. Ask for a clone before changing or testing code.\n\n${brief}`;
+			}
 		}
 		let made: MadeWorktree | undefined;
 		if (args.worktree !== undefined) {
 			const own = await turns.in(givingTo(coordinator), () => ownWithRoom(acting, root));
-			made = await makeWorktree(acting, own, args.title, args.worktree, target, root);
+			const ask = args.worktree;
+			const request =
+				ask.base === undefined && isEntry(repo) && repo.branch
+					? { ...ask, base: `refs/heads/${repo.branch}` }
+					: ask;
+			made = await makeWorktree(acting, own, args.title, request, target, root);
+			location = { kind: "folder", location: made.location };
 		}
 		const placement = target
 			? {
@@ -147,7 +174,9 @@ export function start(acting: Acting, args: StartArgs, ctx: Ctx<PiRoamPrincipal>
 					...(made ? { checkout: made.worktree } : await branchAt(acting, own, target, root)),
 				}
 			: undefined;
-		return turns.in(givingTo(coordinator), () => begin(acting, args, { target: placement, made }, root));
+		return turns.in(givingTo(coordinator), () =>
+			begin(acting, { ...args, brief }, { target: placement, made, location }, root),
+		);
 	}, ctx);
 }
 
@@ -155,7 +184,11 @@ export function start(acting: Acting, args: StartArgs, ctx: Ctx<PiRoamPrincipal>
 async function begin(
 	acting: Acting,
 	args: StartArgs,
-	{ target, made }: { target: Target | undefined; made: MadeWorktree | undefined },
+	{
+		target,
+		made,
+		location,
+	}: { target: Target | undefined; made: MadeWorktree | undefined; location: LocationChoiceInput | undefined },
 	root: Ctx<PiRoamPrincipal>,
 ): Promise<Started> {
 	const { store, coordinator } = acting;
@@ -163,12 +196,7 @@ async function begin(
 	let thread: SessionId;
 	try {
 		own = await ownWithRoom(acting, root);
-		thread = await makeThread(
-			own,
-			args,
-			made?.location ?? (target ? { machine: target.machine, folder: target.source } : undefined),
-			root,
-		);
+		thread = await makeThread(own, args, location, root);
 	} catch (error) {
 		await made?.undo();
 		throw error;
@@ -194,14 +222,14 @@ async function begin(
 async function makeThread(
 	own: Own,
 	{ title, model }: StartArgs,
-	target: MadeWorktree["location"] | undefined,
+	location: LocationChoiceInput | undefined,
 	root: Ctx<PiRoamPrincipal>,
 ): Promise<SessionId> {
 	const input = {
 		// Whatever the defaults say: everyone in the workspace sees what the coordinator starts.
 		shared: true,
 		...(model === undefined ? {} : { model }),
-		...(target === undefined ? {} : { location: { kind: "folder", location: target } as const }),
+		...(location === undefined ? {} : { location }),
 	};
 	const make = { workspace: own.place, name: title, input, by: MAKER };
 	return sessionOf((await makeWorkspace(await root.get(Things, {}), SessionWorkspace, make, root)).workspace);
@@ -332,29 +360,30 @@ export function openRepo(acting: Acting, name: string, ctx: Ctx<PiRoamPrincipal>
 	return acting.host().root(async (root) => {
 		const own = await ownOf(acting, root);
 		if (own.place !== acting.heldAt) throw forbidden("Open from the coordinator workspace");
-		const repo = (await store.directories.one.page({ coordinator }, 1, root)).items[0]?.repos.find(
-			(r) => r.name === name,
-		);
+		const repo = (await savedEntries(acting, root)).find((r) => r.name === name);
 		if (!repo) throw invalid("args", "Unknown repo");
 		const { machine, folder } = repo;
 		const things = await root.get(Things, {});
-		const label = await branchAt(acting, own, { machine, folder }, root);
+		if (folder === undefined && !repo.github) throw invalid("args", "No folder or GitHub repo");
+		const location: LocationChoiceInput =
+			folder === undefined ? { kind: "scratch", machine } : { kind: "folder", location: { machine, folder } };
+		const target =
+			folder === undefined
+				? undefined
+				: { name, machine, source: folder, ...(await branchAt(acting, own, { machine, folder }, root)) };
 		const { workspace } = await makeWorkspace(
 			things,
 			SessionWorkspace,
 			{
 				workspace: own.place,
-				name,
+				name: folder === undefined ? (repo.github ?? name) : name,
 				by: { kind: "person", person: caller.person },
-				input: { nameFromFirstMessage: true, location: { kind: "folder", location: { machine, folder } } },
+				input: { nameFromFirstMessage: folder !== undefined, location },
 			},
 			root,
 		);
 		const thread = sessionOf(workspace);
-		await store.setThread(
-			{ coordinator, session: thread, target: { name, machine, source: folder, ...label } },
-			root,
-		);
+		await store.setThread({ coordinator, session: thread, ...(target ? { target } : { github: repo.github }) }, root);
 		return { thread };
 	}, ctx);
 }

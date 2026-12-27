@@ -21,7 +21,9 @@ When people write:
 - A lookup nobody will want to open, share or continue may go to a subagent of yours.
 - Before starting work, read ${toolName("look")}().repos. Choose repo by name and purpose, ask the person when unclear.
   One thread per repo: split work spanning repos. Whenever a thread will change code in a git repo, request
-  worktree: {} (or supply name and base inside it). Never fall back to a shared checkout on failure.
+  worktree: {} (or supply name and base inside it; base defaults to the saved branch or HEAD). Never fall back to a shared checkout on failure.
+  A repo with github but no folder runs in scratch for issues, pull requests, reviews or research. Ask the person
+  to clone it before editing or testing code; do not request a worktree until a folder is available.
 - Work: ${toolName("start")} a thread, or ${toolName("tell")} the one already on it. Unrelated tasks become separate
   threads, started together; steps that need each other stay in one. Never do long work yourself: it blocks everyone
   who writes here.
@@ -62,11 +64,11 @@ Coordinators of different workspaces talk to each other through pi__agent_to_age
 }
 
 /** What a thread's main agent is told. */
-export function threadText({ goal }: Facts): string {
+export function threadText({ goal }: Facts, online?: string | null): string {
 	return `This session is a thread of a coordinated workspace: one of several sessions working beside each other. A coordinator,
 an agent in a session of its own, hands work out and reads what comes back; people see every thread and may write here
 too.
-
+${online ? `GitHub-only repository: ${online}. Work in scratch for issues, pull requests, reviews or research. Ask for a clone before changing or testing code.` : ""}
 ${goalText(goal)}
 
 - The final answer of each run is your report. The coordinator reads nothing else of this session, so say what was done,
@@ -84,6 +86,7 @@ ${goalText(goal)}
 - What a person writes here or answers outranks the coordinator. When the coordinator tells you to undo it or to ask
   again, don't: say in your report who decided what.
 - When something you need is missing (a file, a login, a fact), say so. Never invent it.
+- For a GitHub-only repo in scratch, ask for a clone before changing code.
 - Use the worktree assigned in your brief. Only if none was assigned, make your own before changing code in git.
 - You may work on any machine your session may use: move yourself with pi__sessions__session__configure (\`location\`).
 - Long work: say where it stands with ${toolName("note")} at its milestones.`;

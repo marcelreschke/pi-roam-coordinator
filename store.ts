@@ -29,7 +29,17 @@ import {
 	type Tx,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { CoordinatorId, Outcome, Repos, Target } from "./contract.ts";
+import {
+	CoordinatorId,
+	Entries,
+	type Entry,
+	GitHubName,
+	Outcome,
+	type Repo,
+	Repos,
+	Target,
+	uniqueEntry,
+} from "./contract.ts";
 import { coordinatorPlugin } from "./plugin.ts";
 import { Question } from "./run.ts";
 
@@ -131,18 +141,71 @@ const Assignments = coordinatorPlugin.table("assignments", {
 	key: ["coordinator", "session"],
 	indexes: { by_session: ["session"] },
 });
+// Only manual online starts need the association in their prompt: no generated first message.
+const Online = coordinatorPlugin.table("online", {
+	version: 1,
+	columns: { ...OfThread, github: str() },
+	key: ["coordinator", "session"],
+	indexes: { by_session: ["session"] },
+});
 const Directory = obj({ coordinator: CoordinatorId, repos: Repos });
 const Directories = coordinatorPlugin.table("directories", {
 	version: 1,
 	columns: { coordinator: CoordinatorId, repos: json(Repos, { version: 1 }) },
 	key: ["coordinator"],
 });
+const Library = coordinatorPlugin.table("library", {
+	version: 1,
+	columns: { coordinator: CoordinatorId, entries: json(Entries, { version: 1 }) },
+	key: ["coordinator"],
+});
+function localRepos(entries: readonly Entry[]): Repo[] {
+	return entries.flatMap(({ name, purpose, machine, folder }) =>
+		folder === undefined ? [] : [{ name, purpose, machine, folder }],
+	);
+}
+function sameEntries(current: readonly Entry[], expected: readonly Entry[]) {
+	return (
+		current.length === expected.length &&
+		current.every((entry, i) => {
+			const prior = expected[i];
+			return (
+				prior &&
+				entry.name === prior.name &&
+				entry.purpose === prior.purpose &&
+				entry.machine === prior.machine &&
+				entry.folder === prior.folder &&
+				entry.github === prior.github &&
+				entry.branch === prior.branch &&
+				entry.main === prior.main
+			);
+		})
+	);
+}
+/** An older server may have edited directories without knowing about the library. */
+export function effectiveEntries(repos: readonly Repo[], entries: readonly Entry[] | undefined): Entry[] {
+	if (!entries) return [...repos];
+	if (sameEntries(localRepos(entries), repos)) return [...entries];
+	// Older versions edit the local projection only. Never transfer a branch across checkouts.
+	const result: Entry[] = repos.map((repo) => {
+		const same = entries.filter((item) => item.folder === repo.folder && item.machine === repo.machine);
+		const old = same.find((item) => item.name === repo.name) ?? (same.length === 1 ? same[0] : undefined);
+		return { ...old, ...repo };
+	});
+	entries.forEach((entry, index) => {
+		if (!entry.folder) result.splice(index, 0, uniqueEntry(result, entry));
+	});
+	return result;
+}
 export const CoordinatorStore = coordinatorPlugin.local("store", {
 	version: 1,
 	params: {},
 	members: {
+		online: queries(obj({ ...OfThread, github: GitHubName }), { one: obj(OfThread) }),
 		assignments: queries(Assignment, { all: One, one: obj(OfThread) }),
 		directories: queries(Directory, { one: One }),
+		library: queries(obj({ coordinator: CoordinatorId, entries: Entries }), { one: One }),
+		saveEntries: method(obj({ coordinator: CoordinatorId, entries: Entries, expected: Entries }), nul()),
 		setRepos: method(obj({ coordinator: CoordinatorId, repos: Repos, expected: opt(Repos) }), nul()),
 		coordinators: queries(StoredCoordinator, { one: One, ofSession: obj({ session: str() }), all: obj({}) }),
 		/** `here`: a Coordinator's live ones, the newest first; `of`: those of the sessions named. */
@@ -167,7 +230,7 @@ export const CoordinatorStore = coordinatorPlugin.local("store", {
 		/** The coordinator heard of room for what was refused at `refusedAt`; one refused since stays. */
 		toldRoom: method(obj({ coordinator: CoordinatorId, refusedAt: EpochMs }), nul()),
 		/** Changes the fields given of a thread's row, made at its first change. */
-		setThread: method(obj({ ...OfThread, target: opt(Target), ...THREAD_CHANGES }), nul()),
+		setThread: method(obj({ ...OfThread, github: opt(GitHubName), target: opt(Target), ...THREAD_CHANGES }), nul()),
 		/** Records what was seen of a thread: its row's changes and the reports of it, together. */
 		record: method(
 			obj({
@@ -258,8 +321,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(CoordinatorStore, (_params, self) => {
 		const coordinators = self.table(Coordinators);
 		const threads = self.table(Threads);
+		const online = self.table(Online);
 		const assignments = self.table(Assignments);
 		const directories = self.table(Directories);
+		const library = self.table(Library);
 		const reports = self.table(Reports);
 		/** The thread's row for a change, a new one where there is none; refused once its Coordinator is gone. */
 		const threadRow = async (tx: Tx, { coordinator, session }: Of) => {
@@ -268,6 +333,14 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			return (await tx.get(threads, { coordinator, session })) ?? { coordinator, session, ...NEW_THREAD };
 		};
 		return {
+			online: self.queries(
+				online,
+				{ map: (row) => row, reads: ["coordinator", "session", "github"] },
+				{
+					one: ({ coordinator, session }: Of) =>
+						query(Online).where((row) => and(eq(row.coordinator, coordinator), eq(row.session, session))),
+				},
+			),
 			assignments: self.queries(
 				assignments,
 				{ map: (row) => row, reads: ["coordinator", "session", "target"] },
@@ -288,25 +361,30 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						query(Directories).where((row) => eq(row.coordinator, coordinator)),
 				},
 			),
+			library: self.queries(
+				library,
+				{ map: (row) => row, reads: ["coordinator", "entries"] },
+				{
+					one: ({ coordinator }: { coordinator: CoordinatorId }) =>
+						query(Library).where((row) => eq(row.coordinator, coordinator)),
+				},
+			),
+			saveEntries: ({ coordinator, entries, expected }, ctx) =>
+				self.tx(async (tx) => {
+					const repos = (await tx.get(directories, { coordinator }))?.repos ?? [];
+					const saved = (await tx.get(library, { coordinator }))?.entries;
+					if (!sameEntries(effectiveEntries(repos, saved), expected))
+						throw invalid("args", "Repositories changed. Reopen Settings to see the saved list.");
+					tx.put(library, { coordinator, entries });
+					tx.put(directories, { coordinator, repos: localRepos(entries) });
+					return null;
+				}, ctx),
 			setRepos: ({ coordinator, repos, expected }, ctx) =>
 				self.tx(async (tx) => {
-					if (expected) {
-						const current = (await tx.get(directories, { coordinator }))?.repos ?? [];
-						if (
-							current.length !== expected.length ||
-							current.some(({ name, machine, folder, purpose }, i) => {
-								const prior = expected[i];
-								return (
-									!prior ||
-									prior.name !== name ||
-									prior.machine !== machine ||
-									prior.folder !== folder ||
-									prior.purpose !== purpose
-								);
-							})
-						)
-							throw invalid("args", "Repositories changed. Reopen Settings to see the saved list.");
-					}
+					if (expected && !sameEntries((await tx.get(directories, { coordinator }))?.repos ?? [], expected))
+						throw invalid("args", "Repositories changed. Reopen Settings to see the saved list.");
+					const saved = (await tx.get(library, { coordinator }))?.entries;
+					if (saved) tx.put(library, { coordinator, entries: effectiveEntries(repos, saved) });
 					tx.put(directories, { coordinator, repos });
 					return null;
 				}, ctx),
@@ -395,8 +473,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						tx.update(coordinators, { coordinator }, { refusedAt: NO_TIME });
 					return null;
 				}, ctx),
-			setThread: ({ coordinator, session, target, ...changes }, ctx) =>
+			setThread: ({ coordinator, session, github, target, ...changes }, ctx) =>
 				self.tx(async (tx) => {
+					if (github) tx.put(online, { coordinator, session, github });
 					if (target) tx.put(assignments, { coordinator, session, target });
 					tx.put(threads, { ...(await threadRow(tx, { coordinator, session })), ...changes });
 					return null;
@@ -417,6 +496,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					// Each by its index `by_session`.
 					tx.updateWhere(coordinators, (row) => eq(row.session, session), { session: "" });
 					tx.deleteWhere(assignments, (row) => eq(row.session, session));
+					tx.deleteWhere(online, (row) => eq(row.session, session));
 					tx.deleteWhere(threads, (row) => eq(row.session, session));
 					tx.deleteWhere(reports, (row) => eq(row.session, session));
 					return null;
@@ -426,6 +506,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.deleteWhere(reports, (row) => eq(row.coordinator, coordinator));
 					tx.deleteWhere(threads, (row) => eq(row.coordinator, coordinator));
 					tx.deleteWhere(assignments, (row) => eq(row.coordinator, coordinator));
+					tx.deleteWhere(online, (row) => eq(row.coordinator, coordinator));
+					tx.delete(library, { coordinator });
 					tx.delete(directories, { coordinator });
 					tx.delete(coordinators, { coordinator });
 					return null;

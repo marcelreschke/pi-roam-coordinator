@@ -148,7 +148,7 @@ function sectionOf(held: HeldCoordinator, objects: SessionObjects): PromptSectio
 				case "coordinator":
 					return coordinatorText({ goal });
 				case "thread":
-					return threadText({ goal });
+					return threadText({ goal }, read.online.value);
 			}
 		},
 	};

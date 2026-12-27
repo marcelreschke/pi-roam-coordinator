@@ -35,6 +35,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import {
+	addShop,
 	as,
 	coordinating,
 	coordinatorAnswering,
@@ -45,6 +46,7 @@ import {
 	notesOf,
 	pluginCopy,
 	questionsFor,
+	readRelease,
 	saidIn,
 	say,
 	script,
@@ -728,13 +730,15 @@ if (process.env.COORDINATOR_BEFORE)
 					expectRollout(result, "removed");
 				}
 				await install(old);
+				await readRelease(process.env.COORDINATOR_BEFORE);
+
 				const gate = join(world.t.home, "finish-prices");
 				const tea = await busy(world, `for i in {1..150}; do test -f '${gate}' && exit 0; sleep 1; done; exit 1`);
 				await coordinating(world, world.owner, tea, (ref, ctx) =>
 					withTicks(ref, "configure")!.setLimit({ limit: 7 }, ctx),
 				);
 				const sessions = () => sessionsIn(world, world.owner, tea.place, () => true, "the thread list");
-				const original = await sessions();
+				const original = new Map(await sessions());
 				const working = original.get("Compare the shop prices")!;
 				const [question] = await questionsFor(world, world.owner);
 				const b = page.browser;
@@ -765,6 +769,10 @@ if (process.env.COORDINATOR_BEFORE)
 				await page.open("/?app=pi.coding.app");
 				await remove();
 				await install(plugin);
+				await readRelease();
+
+				const started = await addShop(world, tea);
+				original.set("Login", started.thread);
 				await page.open("/?app=pi.coding.app");
 				await b.wait(shown(codingRow(tea.place)));
 				await b.click(codingRow(tea.place));
@@ -780,9 +788,30 @@ if (process.env.COORDINATOR_BEFORE)
 				await page.open("/?app=pi.coding.app");
 				await remove();
 				await install(old);
+				await readRelease(process.env.COORDINATOR_BEFORE);
+
 				await page.open(`/at/w/${tea.place}`);
 				await checkState();
 				await expectEmbedded(b, tea);
+				await page.open("/?app=pi.coding.app");
+				await remove();
+				await install(plugin);
+				await readRelease();
+
+				await page.open(`/at/w/${tea.place}`);
+				await checkState();
+				await coordinating(world, world.owner, tea, async (ref, ctx) => {
+					const repos = await until(withTicks(ref, "read")!.repos, () => true, within("repos", ctx));
+					assert.deepEqual(
+						repos.map((r) => r.name),
+						["Shop", "Notes"],
+					);
+				});
+				assert.deepEqual(
+					(await notesOf(world, world.owner, tea, () => true, "login")).find((n) => n.session === started.thread)
+						?.target?.checkout,
+					started.worktree,
+				);
 				await writeFile(gate, "done");
 				await saidIn(world, working, (text) => text.includes("Prices checked."), "the running thread finished");
 				await b.evaluate(
@@ -795,3 +824,39 @@ if (process.env.COORDINATOR_BEFORE)
 			}
 		},
 	);
+
+it("labels resolved worktrees and starts a manual thread in a named folder", BROWSER, async () => {
+	const world = await opened(DESKTOP);
+	const tea = await coordinatorAnswering(world, ["Ready."]);
+	const started = await addShop(world, tea);
+	await coordinating(world, world.owner, tea, (ref, ctx) =>
+		withTicks(ref, "mark")!.setResolved({ thread: started.thread, resolved: true }, ctx),
+	);
+	const b = page.browser;
+	await page.open(`/at/w/${tea.place}/-/~standalone?app=badlogic.coordinator.app`);
+	await b.wait(shown("[data-coordinator-fold]"));
+	await b.click("[data-coordinator-fold]");
+	const row = `[data-coordinator-thread-row="${started.thread}"]`;
+	await b.wait(shown(row));
+	assert.match(await b.text(row), /Shop.*coordinator\/login/);
+	await b.click("[data-inspect]");
+	await b.wait(shown("[data-checked]"));
+	await shot(b, "repos");
+	await b.click("[data-coordinator-set-up]");
+	await b.wait(shown("[data-coordinator-settings-screen]"));
+	await b.settled("[data-coordinator-settings-screen]");
+	await b.evaluate(
+		`Array.from(document.querySelectorAll('[data-coordinator-settings-screen] a,[data-coordinator-settings-screen] button')).find(e=>e.textContent.trim()==='Coordinator').click()`,
+	);
+	await b.wait(shown("[data-repo-name]"));
+	await shot(b, "repos-settings");
+	await b.back();
+	await b.wait(shown("[data-things-workspace-settings]"));
+	await b.back();
+	await b.click("[data-coordinator-new]");
+	await b.wait(shown('[data-open-repo="Notes"]'));
+	await b.click('[data-open-repo="Notes"]');
+	await b.wait(shown("[data-coordinator-thread] [data-composer]"));
+	const sessions = await sessionsIn(world, world.owner, tea.place, (n) => n.length === 3, "manual thread");
+	assert.ok(sessions.has("Notes"));
+});

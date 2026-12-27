@@ -513,3 +513,35 @@ a.goal:hover {
 	block-size: 100%;
 	box-sizing: border-box;
 }
+.repoEdit,
+.repoStarts,
+.treeCheck {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	overflow-wrap: anywhere;
+}
+.repoStarts {
+	overflow: auto;
+	max-height: 40%;
+	padding-block: 12px;
+}
+.repoEdit > * {
+	flex: 1 1 10rem;
+	min-width: 0;
+}
+.repoLabel {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.repoLabel,
+.treeCheck,
+.repoStarts {
+	font-size: 0.875em;
+}
+.treeCheck {
+	padding-inline: var(--edge);
+}

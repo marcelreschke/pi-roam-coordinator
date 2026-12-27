@@ -29,7 +29,7 @@ import {
 	type Tx,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { CoordinatorId, Outcome } from "./contract.ts";
+import { CoordinatorId, Outcome, Repos, Target } from "./contract.ts";
 import { coordinatorPlugin } from "./plugin.ts";
 import { Question } from "./run.ts";
 
@@ -116,10 +116,26 @@ const THREAD_CHANGES = {
 const One = obj({ coordinator: CoordinatorId });
 const OfThread = { coordinator: CoordinatorId, session: SessionId };
 
+const Assignment = obj({ ...OfThread, target: Target });
+const Assignments = coordinatorPlugin.table("assignments", {
+	version: 1,
+	columns: { ...OfThread, target: json(Target, { version: 1 }) },
+	key: ["coordinator", "session"],
+	indexes: { by_session: ["session"] },
+});
+const Directory = obj({ coordinator: CoordinatorId, repos: Repos });
+const Directories = coordinatorPlugin.table("directories", {
+	version: 1,
+	columns: { coordinator: CoordinatorId, repos: json(Repos, { version: 1 }) },
+	key: ["coordinator"],
+});
 export const CoordinatorStore = coordinatorPlugin.local("store", {
 	version: 1,
 	params: {},
 	members: {
+		assignments: queries(Assignment, { all: One, one: obj(OfThread) }),
+		directories: queries(Directory, { one: One }),
+		setRepos: method(Directory, nul()),
 		coordinators: queries(StoredCoordinator, { one: One, ofSession: obj({ session: str() }), all: obj({}) }),
 		/** `here`: a Coordinator's live ones, the newest first; `of`: those of the sessions named. */
 		threads: queries(NotedThread, { here: One, of: obj({ coordinator: CoordinatorId, sessions: arr(SessionId) }) }),
@@ -143,7 +159,7 @@ export const CoordinatorStore = coordinatorPlugin.local("store", {
 		/** The coordinator heard of room for what was refused at `refusedAt`; one refused since stays. */
 		toldRoom: method(obj({ coordinator: CoordinatorId, refusedAt: EpochMs }), nul()),
 		/** Changes the fields given of a thread's row, made at its first change. */
-		setThread: method(obj({ ...OfThread, ...THREAD_CHANGES }), nul()),
+		setThread: method(obj({ ...OfThread, target: opt(Target), ...THREAD_CHANGES }), nul()),
 		/** Records what was seen of a thread: its row's changes and the reports of it, together. */
 		record: method(
 			obj({
@@ -234,6 +250,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(CoordinatorStore, (_params, self) => {
 		const coordinators = self.table(Coordinators);
 		const threads = self.table(Threads);
+		const assignments = self.table(Assignments);
+		const directories = self.table(Directories);
 		const reports = self.table(Reports);
 		/** The thread's row for a change, a new one where there is none; refused once its Coordinator is gone. */
 		const threadRow = async (tx: Tx, { coordinator, session }: Of) => {
@@ -242,6 +260,31 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			return (await tx.get(threads, { coordinator, session })) ?? { coordinator, session, ...NEW_THREAD };
 		};
 		return {
+			assignments: self.queries(
+				assignments,
+				{ map: (row) => row, reads: ["coordinator", "session", "target"] },
+				{
+					all: ({ coordinator }: { coordinator: CoordinatorId }) =>
+						query(Assignments)
+							.where((row) => eq(row.coordinator, coordinator))
+							.orderBy((row) => row.session, "desc"),
+					one: ({ coordinator, session }: Of) =>
+						query(Assignments).where((row) => and(eq(row.coordinator, coordinator), eq(row.session, session))),
+				},
+			),
+			directories: self.queries(
+				directories,
+				{ map: (row) => row, reads: ["coordinator", "repos"] },
+				{
+					one: ({ coordinator }: { coordinator: CoordinatorId }) =>
+						query(Directories).where((row) => eq(row.coordinator, coordinator)),
+				},
+			),
+			setRepos: (row, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(directories, row);
+					return null;
+				}, ctx),
 			coordinators: self.queries(
 				coordinators,
 				{
@@ -327,8 +370,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						tx.update(coordinators, { coordinator }, { refusedAt: NO_TIME });
 					return null;
 				}, ctx),
-			setThread: ({ coordinator, session, ...changes }, ctx) =>
+			setThread: ({ coordinator, session, target, ...changes }, ctx) =>
 				self.tx(async (tx) => {
+					if (target) tx.put(assignments, { coordinator, session, target });
 					tx.put(threads, { ...(await threadRow(tx, { coordinator, session })), ...changes });
 					return null;
 				}, ctx),
@@ -347,6 +391,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				self.tx(async (tx) => {
 					// Each by its index `by_session`.
 					tx.updateWhere(coordinators, (row) => eq(row.session, session), { session: "" });
+					tx.deleteWhere(assignments, (row) => eq(row.session, session));
 					tx.deleteWhere(threads, (row) => eq(row.session, session));
 					tx.deleteWhere(reports, (row) => eq(row.session, session));
 					return null;
@@ -355,6 +400,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				self.tx(async (tx) => {
 					tx.deleteWhere(reports, (row) => eq(row.coordinator, coordinator));
 					tx.deleteWhere(threads, (row) => eq(row.coordinator, coordinator));
+					tx.deleteWhere(assignments, (row) => eq(row.coordinator, coordinator));
+					tx.delete(directories, { coordinator });
 					tx.delete(coordinators, { coordinator });
 					return null;
 				}, ctx),

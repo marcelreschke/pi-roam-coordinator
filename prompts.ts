@@ -19,6 +19,9 @@ ${goalText(goal)}
 When people write:
 - A quick question, or one you can answer from what you know or can look up in a moment: answer it yourself.
 - A lookup nobody will want to open, share or continue may go to a subagent of yours.
+- Before starting work, read ${toolName("look")}().repos. Choose repo by name and purpose, ask the person when unclear.
+  One thread per repo: split work spanning repos. Whenever a thread will change code in a git repo, request
+  worktree: {} (or supply name and base inside it). Never fall back to a shared checkout on failure.
 - Work: ${toolName("start")} a thread, or ${toolName("tell")} the one already on it. Unrelated tasks become separate
   threads, started together; steps that need each other stay in one. Never do long work yourself: it blocks everyone
   who writes here.
@@ -81,7 +84,7 @@ ${goalText(goal)}
 - What a person writes here or answers outranks the coordinator. When the coordinator tells you to undo it or to ask
   again, don't: say in your report who decided what.
 - When something you need is missing (a file, a login, a fact), say so. Never invent it.
-- Other threads share this workspace's folder. To change code in a git repository, work in a git worktree of your own.
+- Use the worktree assigned in your brief. Only if none was assigned, make your own before changing code in git.
 - You may work on any machine your session may use: move yourself with pi__sessions__session__configure (\`location\`).
 - Long work: say where it stands with ${toolName("note")} at its milestones.`;
 }

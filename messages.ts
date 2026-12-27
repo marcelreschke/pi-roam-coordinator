@@ -4,6 +4,17 @@ import { coordinatorPlugin } from "./plugin.ts";
 
 export const messages = coordinatorPlugin.messages({
 	en: {
+		repos: "Repositories",
+		repoName: "Name",
+		purpose: "Purpose",
+		repoAdd: "Add folder",
+		repoRemove: "Remove",
+		repoHint: "default follows Session defaults. Open another folder to write there in a new thread.",
+		inspect: "Check worktree",
+		dirty: "Uncommitted changes",
+		clean: "Clean",
+		merged: "Merged",
+		unmerged: "Not merged",
 		app: "Coordinator",
 		standalone: "Open in Coordinator",
 		workspace: "Coordinator",
@@ -85,6 +96,18 @@ export const messages = coordinatorPlugin.messages({
 		save: "Save",
 	},
 	de: {
+		repos: "Repos",
+		repoName: "Name",
+		purpose: "Zweck",
+		repoAdd: "Ordner hinzufügen",
+		repoRemove: "Entfernen",
+		repoHint:
+			"default folgt den Sitzungsvorgaben. Öffne einen anderen Ordner, um dort in einem neuen Thread zu schreiben.",
+		inspect: "Worktree prüfen",
+		dirty: "Lokale Änderungen",
+		clean: "Keine lokalen Änderungen",
+		merged: "Gemergt",
+		unmerged: "Nicht gemergt",
 		app: "Koordinator",
 		standalone: "Im Koordinator öffnen",
 		workspace: "Koordinator",

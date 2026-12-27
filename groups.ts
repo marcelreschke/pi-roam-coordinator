@@ -22,6 +22,7 @@ export type ThreadRow = {
 
 /** A thread as the overview shows it: its row, its mark, its line and the requests waiting for the reader in it. */
 export type Thread<R = unknown> = ThreadRow & {
+	readonly target?: ThreadNote["target"];
 	readonly mark: SessionStatus;
 	readonly line: string;
 	readonly resolved: boolean;
@@ -57,6 +58,7 @@ export function groupThreads<R>(
 		const resumed = note?.asking === true && mark === "working";
 		const thread: Thread<R> = {
 			...row,
+			...(note?.target ? { target: note.target } : {}),
 			mark,
 			// At work again after a question: the line still says that it asked, until its next one.
 			line: resumed ? "" : (note?.line ?? ""),

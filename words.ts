@@ -2,7 +2,7 @@
 // report to the coordinator with what people said in it. Pure functions; English where the agents read them.
 
 import { type EpochMs, epochOf } from "@earendil-works/pi-roam/v1";
-import { LINE_MAX, type Made, type Outcome } from "./contract.ts";
+import { LINE_MAX, type Made, type Outcome, type Worktree } from "./contract.ts";
 import type { Question, Said } from "./run.ts";
 import { toolName } from "./tool-names.ts";
 
@@ -35,10 +35,23 @@ function wordsOf(raw: string): string {
 }
 
 /**
- * What a new thread reads first: the person's own words, where the coordinator passed them on, and then its task, which
- * has the last word: a message may have held other threads' work too.
+ * What a new thread reads first: the worktree made for it, the person's own words, where the coordinator passed them on,
+ * and then its task, which has the last word: a message may have held other threads' work too.
  */
-export function briefText(brief: string, words: string | undefined): string {
+export function briefText(brief: string, words: string | undefined, worktree?: Worktree): string {
+	return (worktree === undefined ? "" : `${worktreeText(worktree)}\n\n`) + taskText(brief, words);
+}
+
+/** What a thread is told of the worktree it works in. */
+function worktreeText({ folder, branch, base }: Worktree): string {
+	return (
+		`You work in a git worktree made for you: ${folder}, on the new branch ${branch}, started from ${base}. ` +
+		"Name the branch in your report, and say what isn't committed."
+	);
+}
+
+/** The task, after the person's own words where there are any. */
+function taskText(brief: string, words: string | undefined): string {
 	if (words === undefined || words.trim() === "") return brief;
 	const quoted = words.trim().split("\n").join("\n> ");
 	return `A person wrote:\n\n> ${quoted}\n\nOther threads do whatever else is in that. Your task is this and nothing more:\n\n${brief}`;

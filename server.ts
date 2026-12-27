@@ -2,7 +2,7 @@
 // Coordinator and session defaults), the Coordinator (its session made right after it) and the list of what a workspace
 // and its threads made.
 
-import { defineFacet, forbidden, type SessionId, Workspace } from "@earendil-works/pi-roam/v1";
+import { defineFacet, forbidden, invalid, type SessionId, Workspace } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import {
@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import {
 	checkMachine,
+	MachineConnections,
 	machineAnswer,
 	machineTick,
 	placedLocation,
@@ -46,7 +47,7 @@ import { coordinatorPlugin } from "./plugin.ts";
 import { deliver, ended, serveReports } from "./reports.ts";
 import type { Known } from "./standing.ts";
 import { CoordinatorStore, serveStore } from "./store.ts";
-import { answers, look, note, read, resolve, start, stop, tell } from "./threads.ts";
+import { answers, inspect, look, note, openRepo, read, resolve, start, stop, tell } from "./threads.ts";
 import { Turns } from "./turns.ts";
 
 /** Which of the agents' tools are switched off, per thing. */
@@ -112,7 +113,8 @@ export default defineFacet((host, self) => {
 			const runtime = self.registry(ServerRuntime);
 			const known: Known = { store, coordinator, turns };
 			const host = () => runtime.value.host;
-			const acting = { ...known, host, caller };
+			const machines = self.registry(MachineConnections);
+			const acting = { ...known, host, caller, keep: () => machines.value };
 			const readRow = () => {
 				const row = self.liveQuery(store.coordinators.one, { coordinator }, { first: 1 });
 				if (caller.kind !== "person") return self.derive([row], ([{ rows }]) => rows[0] ?? null);
@@ -132,6 +134,30 @@ export default defineFacet((host, self) => {
 				return row;
 			};
 			return {
+				repos: () =>
+					self.derive(
+						[theRow(), self.liveQuery(store.directories.one, { coordinator }, { first: 1 })],
+						([own, { rows }]) => (own === null ? [] : (rows[0]?.repos ?? [])),
+					),
+				setRepos: ({ repos }, ctx) =>
+					host().root(async (root) => {
+						const names = new Set(["default"]);
+						const placed = [];
+						for (const repo of repos) {
+							const key = repo.name.trim().toLowerCase();
+							if (!key || repo.name !== repo.name.trim() || names.has(key))
+								throw invalid("args", `Blank or duplicate repo name: ${repo.name}`);
+							names.add(key);
+							const { machine, folder } = repo;
+							checkMachine(
+								machine,
+								caller,
+								await machineAnswer(await root.get(Things, {}), workspace, machine, caller, root),
+							);
+							placed.push({ ...repo, ...(await placedLocation(workspace, { machine, folder }, root)) });
+						}
+						return store.setRepos({ coordinator, repos: placed }, root);
+					}, ctx),
 				goal: () => self.derive([theRow()], ([own]) => own?.goal ?? null),
 				// Cast: `""` until made, else the id the store was given.
 				session: () => self.derive([theRow()], ([own]) => (own?.session || null) as SessionId | null),
@@ -145,13 +171,21 @@ export default defineFacet((host, self) => {
 							.join(" "),
 					);
 					const list = self.list("threads", [[store.threads.here, { coordinator }]], { first: NOTES_MAX });
-					return self.derive([list.value, seen], ([{ rows, moreAfter }, sessions]) => {
+					const assignments = self.liveQuery(store.assignments.all, { coordinator }, { first: NOTES_MAX });
+					return self.derive([list.value, seen, assignments], ([{ rows, moreAfter }, sessions, assigned]) => {
+						const targets = new Map(assigned.rows.map((r) => [r.session, r.target]));
 						const visible = new Set(sessions.split(" "));
 						return {
 							rows: rows
 								.filter(({ session }) => visible.has(session))
 								.map(
-									({ session, line, resolved, asking }): ThreadNote => ({ session, line, resolved, asking }),
+									({ session, line, resolved, asking }): ThreadNote => ({
+										...(targets.has(session) ? { target: targets.get(session)! } : {}),
+										session,
+										line,
+										resolved,
+										asking,
+									}),
 								),
 							moreAfter,
 						};
@@ -164,6 +198,8 @@ export default defineFacet((host, self) => {
 					await host().root((root) => deliver(known, root), ctx);
 					return null;
 				},
+				openRepo: ({ repo }, ctx) => openRepo(acting, repo, ctx),
+				inspect: ({ thread }, ctx) => inspect(acting, thread, ctx),
 				setResolved: (args, ctx) => resolve(acting, args, ctx),
 				start: (args, ctx) => start(acting, args, ctx),
 				tell: (args, ctx) => tell(acting, args, ctx),

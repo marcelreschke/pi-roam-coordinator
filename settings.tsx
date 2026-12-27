@@ -2,6 +2,8 @@
 // read only for a reader who doesn't configure it.
 
 import { Button, Field, Stack, TextArea } from "@earendil-works/elanor-react";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import {
 	type Access,
 	ErrorLine,
@@ -14,13 +16,14 @@ import {
 	useMessages,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
+import { LocationPicker, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useState } from "react";
 import styles from "./app.module.css";
-import { type CoordinatorKind, GOAL_MAX, LIMIT_MAX } from "./contract.ts";
+import { type CoordinatorKind, GOAL_MAX, LIMIT_MAX, type Repo } from "./contract.ts";
 import { messages } from "./messages.ts";
 
 /** What the part reads. */
-export const SETTINGS_READ = ["goal", "limit"] as const;
+export const SETTINGS_READ = ["goal", "limit", "repos"] as const;
 
 /** A Coordinator as Configure gives it. */
 type Configure = Access<typeof CoordinatorKind.contract, "configure">;
@@ -31,6 +34,7 @@ const LIMITS = [1, 2, 3, 4, 5, 6, 8, 10, 15, LIMIT_MAX];
 /** The Settings part (see the file's head). */
 export function CoordinatorSettings({
 	held,
+	workspace,
 	readOnly,
 }: ThingSettingsProps<typeof CoordinatorKind, typeof SETTINGS_READ>) {
 	const { t } = useMessages(messages);
@@ -49,6 +53,7 @@ export function CoordinatorSettings({
 		<Stack align="stretch" data-coordinator-settings="" gap="medium">
 			<GoalField configure={configure} goal={goal} />
 			<LimitPick configure={configure} limit={limit} />
+			<Folders workspace={workspace} repos={held.data.repos} configure={configure} />
 		</Stack>
 	);
 }
@@ -107,5 +112,103 @@ function LimitPick({ limit, configure }: { readonly limit: number; readonly conf
 			</RowList>
 			<ErrorLine text={action.error} />
 		</div>
+	);
+}
+
+type Draft = { key: string; name: string; purpose: string; location: Location | null };
+function Folders({
+	workspace,
+	repos,
+	configure,
+}: {
+	workspace: WorkspaceId;
+	repos: readonly Repo[];
+	configure: Configure;
+}) {
+	const { t } = useMessages(messages);
+	const action = useAction(configure);
+	const nearest = useNearestDefaults(workspace);
+	const [draft, setDraft] = useState<Draft[]>();
+	const rows =
+		draft ??
+		repos.map(({ name, purpose, machine, folder }) => ({ key: name, name, purpose, location: { machine, folder } }));
+	function edit(i: number, patch: Partial<Draft>) {
+		setDraft(rows.map((row, index) => (index === i ? { ...row, ...patch } : row)));
+	}
+	async function save() {
+		const repos = rows.flatMap(({ name, purpose, location }) =>
+			location ? [{ name: name.trim(), purpose: purpose.trim(), ...location }] : [],
+		);
+		if (repos.length !== rows.length) return;
+		const result = await action.run((ctx) => configure.setRepos({ repos }, ctx));
+		if (result.kind === "done") setDraft((current) => (current === draft ? undefined : current));
+	}
+	return (
+		<Stack align="stretch" gap="medium">
+			<strong>{t("repos")}</strong>
+			<RowList>
+				<ValueRow
+					label="default"
+					control={
+						<LocationPicker
+							workspace={workspace}
+							look="row"
+							takes="choice"
+							value={nearest.kind === "ready" ? (nearest.defaults?.location ?? null) : null}
+						/>
+					}
+				/>
+			</RowList>
+			{rows.map((row, i) => (
+				<div className={styles.repoEdit} key={row.key}>
+					<Field.Root>
+						<Field.Label>{t("repoName")}</Field.Label>
+						<TextArea
+							data-repo-name=""
+							rows={1}
+							maxLength={64}
+							value={row.name}
+							onValueChange={(name) => edit(i, { name })}
+						/>
+					</Field.Root>
+					<Field.Root>
+						<Field.Label>{t("purpose")}</Field.Label>
+						<TextArea
+							rows={1}
+							maxLength={200}
+							value={row.purpose}
+							onValueChange={(purpose) => edit(i, { purpose })}
+						/>
+					</Field.Root>
+					<LocationPicker
+						workspace={workspace}
+						look="row"
+						value={row.location}
+						onChange={(location) => edit(i, { location })}
+					/>
+					<Button hierarchy="tertiary" onClick={() => setDraft(rows.filter((_, index) => index !== i))}>
+						{t("repoRemove")}
+					</Button>
+				</div>
+			))}
+			<ErrorLine text={action.error} />
+			<Button
+				hierarchy="secondary"
+				disabled={rows.length >= 50}
+				onClick={() => setDraft([...rows, { key: crypto.randomUUID(), name: "", purpose: "", location: null }])}
+			>
+				{t("repoAdd")}
+			</Button>
+			{draft ? (
+				<Button
+					data-save-repos=""
+					pending={action.pending}
+					disabled={rows.some((row) => !row.name.trim() || !row.location)}
+					onClick={() => void save()}
+				>
+					{t("save")}
+				</Button>
+			) : null}
+		</Stack>
 	);
 }

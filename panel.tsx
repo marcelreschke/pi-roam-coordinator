@@ -2,7 +2,7 @@
 // (`context.tsx`) as two tabs, and what they open in their place: a thread with its session's own header, and, each
 // under a bar with its way back, a new thread's start, a document, a widget or whatever else the address names.
 
-import { IconButton, Tabs } from "@earendil-works/elanor-react";
+import { Button, IconButton, Tabs } from "@earendil-works/elanor-react";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
@@ -38,7 +38,7 @@ import { type ThreadActs, ThreadHead } from "./thread-head.tsx";
 import type { ThreadsHeld } from "./threads-held.ts";
 
 /** What the app reads of the Coordinator. */
-export const COORDINATOR_READ = ["goal", "session", "threads"] as const;
+export const COORDINATOR_READ = ["goal", "session", "threads", "repos"] as const;
 
 /** The Coordinator as the app holds it. */
 export type CoordinatorHeld = Held<typeof CoordinatorKind.contract, typeof COORDINATOR_READ>;
@@ -80,6 +80,7 @@ export function Panel(props: PanelProps) {
 			return (
 				<Opened name={t("newThread")} to={THREADS} workspace={workspace}>
 					<div className={styles.start}>
+						<RepoStarts held={props.held} open={(session) => links.replace(...threadLink(embedded, session))} />
 						<StartComposer
 							onStarted={(session) => links.replace(...threadLink(embedded, session))}
 							place={workspace}
@@ -248,5 +249,32 @@ function OpenedThread({ workspace, held, session }: PanelProps & { readonly sess
 				<SessionFrame session={session} />
 			</div>
 		</ThreadHead.Provider>
+	);
+}
+function RepoStarts({ held, open }: { held: CoordinatorHeld; open: (session: SessionId) => void }) {
+	const { t } = useMessages(messages);
+	const action = useAction(held);
+	const mark = held.can.mark;
+	if (!mark || !held.data.repos.length) return null;
+	return (
+		<div className={styles.repoStarts}>
+			<span>{t("repoHint")}</span>
+			{held.data.repos.map((r) => (
+				<Button
+					key={r.name}
+					data-open-repo={r.name}
+					hierarchy="secondary"
+					title={`${r.purpose} · ${r.folder}`}
+					disabled={action.pending}
+					onClick={async () => {
+						const result = await action.run((ctx) => mark.openRepo({ repo: r.name }, ctx));
+						if (result.kind === "done") open(result.value.thread);
+					}}
+				>
+					{r.name}
+				</Button>
+			))}
+			<ErrorLine text={action.error} />
+		</div>
 	);
 }

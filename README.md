@@ -79,10 +79,24 @@ someone the chat's session alone was shared with. Their role in the place decide
   though, and may repeat it: share a thread only with people who may know it.
 - The app's list on Home shows every coordinator you can open, wherever it is.
 
+## Repositories and worktrees
+
+In Settings → Coordinator → Repos, add named folders and their purpose. These are visible to workspace members;
+only add trusted folders. `default` follows Session defaults. New thread keeps the usual composer for that default;
+a named folder opens an empty session there first. Pick a folder before composing. A folder need not be a git repo.
+
+The coordinator reads `look().repos` and chooses `repo` by name, asking when unclear. It is instructed to request
+`worktree: {}` for code changes, not forced to. Optional `name` and `base` select the branch stem and starting point
+(default `HEAD`, no fetch). Worktrees go beside Pi's scratch folders. Each thread gets one target. The list shows
+its starting folder name and any branch created for it, not later manual changes. For resolved threads, Check worktree
+compares the branch with the specified base in the original folder at check time (including HEAD). A squash or rebase
+can still show as unmerged. The check never removes work. A failed start attempts cleanup only before session creation.
+
+Worktree implementation and tests adapted from [PR #2](https://github.com/badlogic/pi-roam-coordinator/pull/2)
+by Alisher Isroilov (IsroilovA), revision `0064c833b252df9ad846337479ac3fa4272a439b`, MIT (see LICENSE).
+
 ## Limits
 
-- Threads share the place's folder. A thread that changes code is told to work in a git worktree of its own; the plugin
-  makes none and cleans none up.
 - It knows nothing of pull requests, and it sends no notifications.
 - Work beyond the limit waits in the coordinator's head, not in the list.
 - What the coordinator and the threads do well depends on the model: they are told how to work, not made to.

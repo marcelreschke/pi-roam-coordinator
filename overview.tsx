@@ -2,10 +2,11 @@
 // folded. A row is a link to its thread: its status, its name, where it stands in a sentence, a lock for a Private one
 // and when it was last active. What a thread asks the reader shows under its row, answered there without opening it.
 
-import { Collapsible, EmptyState, IconButton } from "@earendil-works/elanor-react";
+import { Button, Collapsible, EmptyState, IconButton } from "@earendil-works/elanor-react";
 import type { RequestView, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	type Access,
+	ErrorLine,
 	ExpandLessIcon,
 	ExpandMoreIcon,
 	LockIcon,
@@ -18,7 +19,7 @@ import {
 	usePageSlot,
 } from "@earendil-works/pi-roam/v1/web";
 import { reasonOf, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useContext, useEffect, useRef } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import styles from "./app.module.css";
 import type { CoordinatorKind } from "./contract.ts";
 import { Embedded, threadLink } from "./embedded.ts";
@@ -174,6 +175,12 @@ function Row({
 							</span>
 						) : null}
 					</span>
+					{thread.target ? (
+						<span className={styles.repoLabel} title={thread.target.checkout?.folder ?? thread.target.source}>
+							{thread.target.name}
+							{thread.target.checkout ? ` · ${thread.target.checkout.branch}` : ""}
+						</span>
+					) : null}
 					{state !== undefined || thread.line !== "" ? (
 						<span className={styles.line}>
 							{state === undefined ? null : <span data-coordinator-state={state}>{t(state)}</span>}
@@ -183,6 +190,9 @@ function Row({
 				</span>
 				<TimeAgo at={thread.touchedAt} className={styles.time} />
 			</a>
+			{thread.target?.checkout && thread.resolved && resolve ? (
+				<CheckTree thread={thread} resolve={resolve} />
+			) : null}
 			{resolve === undefined ? null : <ResolveInRow resolve={resolve} thread={thread} />}
 			{thread.requests.map((request) => (
 				<Asked key={request.request} request={request} />
@@ -222,6 +232,32 @@ function Asked({ request }: { readonly request: RequestView }) {
 				at={{ session: from.session, conversation: from.key, entry: from.entry }}
 				request={request.request}
 			/>
+		</div>
+	);
+}
+function CheckTree({ thread, resolve }: { thread: Thread; resolve: Resolve }) {
+	const { t } = useMessages(messages);
+	const action = useAction(resolve);
+	const [status, setStatus] = useState<{ dirty: boolean; unmerged: boolean }>();
+	const tree = thread.target?.checkout;
+	async function check() {
+		setStatus(undefined);
+		const result = await action.run((ctx) => resolve.inspect({ thread: thread.session }, ctx));
+		if (result.kind === "done") setStatus(result.value);
+	}
+	return (
+		<div className={styles.treeCheck}>
+			<Button hierarchy="tertiary" data-inspect="" pending={action.pending} onClick={() => void check()}>
+				{t("inspect")}
+			</Button>
+			{status ? (
+				<span data-checked="">
+					{t(status.dirty ? "dirty" : "clean")} · {t(status.unmerged ? "unmerged" : "merged")} → {tree?.base}
+					<br />
+					{tree?.folder}
+				</span>
+			) : null}
+			<ErrorLine text={action.error} />
 		</div>
 	);
 }

@@ -10,6 +10,7 @@ import {
 	defineSummary,
 	EpochMs,
 	editor,
+	FolderPath,
 	type IdOf,
 	int,
 	type KindName,
@@ -29,6 +30,7 @@ import {
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { ModelChoice, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
@@ -67,13 +69,27 @@ const Text = str({ min: 1, max: TEXT_MAX });
  * What the Coordinator keeps of a thread beyond its session: the line it shows (where it stands, in a sentence; `""`
  * none yet), whether it is resolved, and whether it waits for a person's answer.
  */
-export const ThreadNote = obj({ session: SessionId, line: str(), resolved: bool(), asking: bool() });
+export const Target = obj({
+	name: str(),
+	machine: MachineId,
+	source: FolderPath,
+	checkout: opt(obj({ folder: FolderPath, branch: str(), base: str() })),
+});
+export type Target = Static<typeof Target>;
+export const ThreadNote = obj({
+	target: opt(Target),
+	session: SessionId,
+	line: str(),
+	resolved: bool(),
+	asking: bool(),
+});
 
 /** What the Coordinator keeps of a thread (see `ThreadNote`). */
 export type ThreadNote = Static<typeof ThreadNote>;
 
 /** A thread as the coordinator's agent sees it. */
 export const ThreadLook = obj({
+	target: opt(Target),
 	thread: SessionId,
 	name: str(),
 	state: oneOf("working", "asking", "idle", "failed", "stopped"),
@@ -87,7 +103,21 @@ export const ThreadLook = obj({
 export type ThreadLook = Static<typeof ThreadLook>;
 
 /** The threads as the coordinator's agent looks at them: how many may work at once, how many do, and each. */
-export const Threads = obj({ limit: int(), working: int(), threads: arr(ThreadLook) });
+export const RepoName = str({ min: 1, max: 64, pattern: "^[^\\r\\n]+$" });
+export const Repo = obj({
+	name: RepoName,
+	purpose: str({ max: 200, pattern: "^[^\\r\\n]*$" }),
+	machine: MachineId,
+	folder: FolderPath,
+});
+export type Repo = Static<typeof Repo>;
+export const Repos = arr(Repo, { max: 50 });
+export const Threads = obj({
+	repos: arr(union([Repo, obj({ name: lit("default"), purpose: str() })])),
+	limit: int(),
+	working: int(),
+	threads: arr(ThreadLook),
+});
 
 /** Where to read what was said in a thread on from: after an entry, or from the start. */
 export const MessagesFrom = { after: opt(int({ min: 0 })) };
@@ -107,13 +137,36 @@ export const TextFrom = { entry: int({ min: 1 }), from: opt(int({ min: 0 })) };
 /** A part of a message, and how many characters follow it. */
 export const EntryText = obj({ text: str(), more: int() });
 
-/** What a new thread is started with: its name, what to do, the person's own words and, when asked for, its model. */
+/** A worktree asked for a new thread: its name (the thread's when left out) and what its branch starts from (`HEAD`). */
+export const WorktreeAsk = obj({ name: opt(str({ min: 1, max: 200 })), base: opt(str({ min: 1, max: 200 })) });
+
+/** A worktree asked for a new thread (see `WorktreeAsk`). */
+export type WorktreeAsk = Static<typeof WorktreeAsk>;
+
+/** A worktree made for a thread: its top folder, its own new branch and what that started from, as it was asked. */
+export const Worktree = obj({ folder: FolderPath, branch: str(), base: str() });
+
+/** A worktree made for a thread (see `Worktree`). */
+export type Worktree = Static<typeof Worktree>;
+
+/**
+ * What a new thread is started with: its name, what to do, the person's own words, when asked for its model, and
+ * `worktree` for one that works in a git worktree of its own.
+ */
 export const Brief = {
 	title: str({ min: 1, max: 200 }),
 	brief: Text,
 	words: opt(str({ max: TEXT_MAX })),
 	model: opt(ModelChoice),
+	repo: opt(RepoName),
+	worktree: opt(WorktreeAsk),
 };
+
+/** A thread just started, and the worktree made for it. */
+export const Started = obj({ thread: SessionId, worktree: opt(Worktree) });
+
+/** A thread just started (see `Started`). */
+export type Started = Static<typeof Started>;
 
 /** What a report is of: a run and how it ended, or (`missed`) something that happened unseen. */
 export const Outcome = union([RunOutcome, lit("missed")]);
@@ -137,18 +190,22 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 	version: 1,
 	override: true,
 	state: {
+		repos: Repos,
 		goal: union([Goal, nul()]),
 		session: union([SessionId, nul()]),
 		limit: union([int({ min: 1, max: LIMIT_MAX }), nul()]),
 		threads: listOf(ThreadNote),
 	},
 	methods: {
+		setRepos: method(obj({ repos: Repos }), nul()),
 		setGoal: method(obj({ goal: Goal }), nul()),
 		setLimit: method(obj({ limit: int({ min: 1, max: LIMIT_MAX }) }), nul()),
 		/** Marks a thread resolved, or opens it again. */
+		openRepo: method(obj({ repo: RepoName }), obj({ thread: SessionId })),
+		inspect: method(obj({ thread: SessionId }), obj({ dirty: bool(), unmerged: bool() })),
 		setResolved: method(obj({ thread: SessionId, resolved: bool() }), nul()),
 		/** Starts a thread: a new session in the workspace with `brief` as its first input, `words` the person's own. */
-		start: method(obj(Brief), obj({ thread: SessionId })),
+		start: method(obj(Brief), Started),
 		/** Gives a thread more to do or to know; `steer`: into the run under way. */
 		tell: method(obj({ thread: SessionId, message: Text, steer: opt(bool()) }), nul()),
 		/** Stops what a thread does now. */
@@ -169,10 +226,14 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["goal", "session", "limit", "threads"],
+			gives: ["goal", "session", "limit", "threads", "repos"],
 			atLeast: viewer,
 		},
-		mark: { label: messages.message("tickMark"), gives: ["read", "setResolved"], atLeast: participant },
+		mark: {
+			label: messages.message("tickMark"),
+			gives: ["read", "setResolved", "inspect", "openRepo"],
+			atLeast: participant,
+		},
 		coordinate: {
 			label: messages.message("tickCoordinate"),
 			for: "agents",
@@ -187,7 +248,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 		},
 		configure: {
 			label: messages.message("tickConfigure"),
-			gives: ["mark", "setGoal", "setLimit"],
+			gives: ["mark", "setGoal", "setLimit", "setRepos"],
 			atLeast: { people: editor, agents: admin },
 		},
 	},

@@ -26,8 +26,7 @@ agent makes one when asked to, where it may make places.
 
 ## Open a coordinator
 
-Click a coordinator in Coding to see the chat and its threads alongside your projects. Choose **Open in Coordinator**
-to work without the sidebar. A direct link to the coordinator opens in Coding too. Choosing one from the Coordinator
+Click a coordinator in Coding to see the chat and its threads alongside your projects. To work without the sidebar, click the branch icon left of the title and select the coordinator from the list. A direct link to the coordinator opens in Coding too. Choosing one from the Coordinator
 app's own list keeps you in that app. Existing coordinators need no change to their settings.
 
 - Open a thread from **Threads** to keep the coordinator beside it. Close it to return to the list. A thread opened
@@ -82,7 +81,7 @@ someone the chat's session alone was shared with. Their role in the place decide
 ## Repositories and worktrees
 
 In Settings → Coordinator → Repos, add named folders and their purpose. These are visible to workspace members;
-only add trusted folders. Until configured, `default` follows Session defaults, and New thread keeps the usual composer. Settings previews the inherited location. Adding a folder keeps an inherited folder as the first editable row; only Save changes the list. If Session defaults specify scratch, a fresh scratch folder remains a separate choice, never a saved path. Once configured,
+only add trusted folders. Until configured, `default` follows Session defaults, and New thread keeps the usual composer. Settings previews the inherited location. Choose a row to edit it or make it the default. Adding a folder keeps an inherited folder first unless you choose otherwise. Save applies the edit; removal requires confirmation. If Session defaults specify scratch, a fresh scratch folder remains a separate choice, never a saved path. Once configured,
 the first folder is the default. New thread opens an empty session in the chosen folder before composing. A folder need not be a git repo.
 
 The coordinator reads `look().repos` and chooses `repo` by name, asking when unclear. It is instructed to request

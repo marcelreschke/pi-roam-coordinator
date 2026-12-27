@@ -280,15 +280,6 @@ function Title({
 								{t("newThread")}
 							</Button>
 						) : null}
-						{embedded ? (
-							<Button
-								data-coordinator-standalone=""
-								hierarchy="tertiary"
-								onClick={() => links.open({ kind: "workspace", workspace }, STANDALONE)}
-							>
-								{t("standalone")}
-							</Button>
-						) : null}
 						<IconButton
 							aria-label={t("share")}
 							data-coordinator-share=""

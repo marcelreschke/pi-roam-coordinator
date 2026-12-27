@@ -513,7 +513,6 @@ a.goal:hover {
 	block-size: 100%;
 	box-sizing: border-box;
 }
-.repoEdit,
 .repoStarts,
 .treeCheck {
 	display: flex;
@@ -526,16 +525,6 @@ a.goal:hover {
 	overflow: auto;
 	max-height: 40%;
 	padding-block: 12px;
-}
-.repoEdit > * {
-	flex: 1 1 10rem;
-	min-width: 0;
-}
-/* LocationPicker in row mode stretches its hit area to the nearest positioned ancestor. */
-.repoFolder {
-	position: relative;
-	display: flex;
-	align-items: center;
 }
 .repoLabel {
 	display: block;
@@ -550,4 +539,106 @@ a.goal:hover {
 }
 .treeCheck {
 	padding-inline: var(--edge);
+}
+.repoSection {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	min-inline-size: 0;
+}
+.repoSection > strong {
+	margin-block-end: 6px;
+}
+.repoSection > [data-add-repo] {
+	align-self: flex-start;
+	margin-block-start: 8px;
+}
+.repoSummary {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 14px 8px;
+	min-inline-size: 0;
+	text-align: start;
+	border: none;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	background: none;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+}
+.repoSummary:enabled {
+	cursor: pointer;
+}
+.repoSummary:enabled:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+.repoSummary > svg {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	color: var(--semantic-color-icon-secondary);
+}
+.repoDetails {
+	min-width: 0;
+	flex: 1;
+	overflow-wrap: anywhere;
+}
+.repoTitle {
+	display: flex;
+	gap: 4px 10px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+.repoTitle > span,
+.repoPath {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+.repoTitle > .repoDefault {
+	color: var(--semantic-color-text-link);
+	background: var(--semantic-color-background-fill-ghost-active);
+	border-radius: 4px;
+	padding: 1px 6px;
+}
+.repoPath {
+	display: block;
+	margin-block-start: 4px;
+}
+/* Let Pi render the home-relative path and machine, but wrap instead of truncating. */
+.repoPath > span,
+.repoEditor [data-sessions-location] > span {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.repoEditor [data-sessions-location] > span {
+	text-align: end;
+}
+.repoEditor {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	padding: 14px 8px;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	overflow-wrap: anywhere;
+}
+.repoFields {
+	display: flex;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+.repoFields > * {
+	flex: 1 1 11rem;
+	min-width: 0;
+}
+.repoFields > :last-child {
+	flex-grow: 2;
+}
+.repoActions {
+	display: flex;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.repoActions > [data-remove-repo] {
+	margin-inline-end: auto;
 }

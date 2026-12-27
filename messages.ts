@@ -4,7 +4,13 @@ import { coordinatorPlugin } from "./plugin.ts";
 
 export const messages = coordinatorPlugin.messages({
 	en: {
+		repoSource: "Session defaults",
+		repoScratch:
+			"Session defaults: Each thread gets a new empty scratch folder. Scratch stays available after you add folders.",
+		repoUnset: "Session defaults: No folder is set. Each thread gets a new empty scratch folder on this device.",
+		scratchStart: "New scratch folder",
 		repos: "Repositories",
+		repoInherited: "From Session defaults. Only the folders in the list will be saved.",
 		repoName: "Name",
 		purpose: "Purpose",
 		repoAdd: "Add folder",
@@ -97,7 +103,14 @@ export const messages = coordinatorPlugin.messages({
 		save: "Save",
 	},
 	de: {
+		repoSource: "Session defaults",
+		repoScratch:
+			"Session defaults: Jeder Thread bekommt einen neuen, leeren Scratch-Ordner. Scratch bleibt auch nach dem Hinzufügen von Ordnern verfügbar.",
+		repoUnset:
+			"Session defaults: Kein Ordner festgelegt. Jeder Thread bekommt auf diesem Gerät einen neuen, leeren Scratch-Ordner.",
+		scratchStart: "Neuer Scratch-Ordner",
 		repos: "Repos",
+		repoInherited: "Aus Session defaults. Nur die Ordner in der Liste werden gespeichert.",
 		repoName: "Name",
 		purpose: "Zweck",
 		repoAdd: "Ordner hinzufügen",

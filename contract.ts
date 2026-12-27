@@ -117,8 +117,10 @@ export const Repo = obj({
 });
 export type Repo = Static<typeof Repo>;
 export const Repos = arr(Repo);
+const RepoChoice = union([Repo, obj({ name: RepoName, purpose: str() })]);
+export type RepoChoice = Static<typeof RepoChoice>;
 export const Threads = obj({
-	repos: arr(union([Repo, obj({ name: lit("default"), purpose: str() })])),
+	repos: arr(RepoChoice),
 	limit: int(),
 	working: int(),
 	threads: arr(ThreadLook),
@@ -196,7 +198,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 		threads: listOf(ThreadNote),
 	},
 	methods: {
-		setRepos: method(obj({ repos: Repos }), nul()),
+		setRepos: method(obj({ repos: Repos, expected: opt(Repos) }), nul()),
 		setGoal: method(obj({ goal: Goal }), nul()),
 		setLimit: method(obj({ limit: int({ min: 1, max: LIMIT_MAX }) }), nul()),
 		/** Creates a session as the person in the named repo. */

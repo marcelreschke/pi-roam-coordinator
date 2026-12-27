@@ -2,7 +2,7 @@
 // read only for a reader who doesn't configure it.
 
 import { Button, Field, Stack, TextArea } from "@earendil-works/elanor-react";
-import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { lastName, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import {
 	type Access,
@@ -39,6 +39,7 @@ export function CoordinatorSettings({
 }: ThingSettingsProps<typeof CoordinatorKind, typeof SETTINGS_READ>) {
 	const { t } = useMessages(messages);
 	const { goal, limit, repos } = held.data;
+	const nearest = useNearestDefaults(workspace);
 	if (goal === null || limit === null)
 		return <RowNote data={{ "data-coordinator-settings": "" }}>{t("guestNote")}</RowNote>;
 	const configure = readOnly ? undefined : held.can.configure;
@@ -47,6 +48,19 @@ export function CoordinatorSettings({
 			<RowList data={{ "data-coordinator-settings": "" }}>
 				<TextRow empty={t("goalNone")} text={goal} whole />
 				<ValueRow label={t("limit")} value={`${limit}`} />
+				{!repos.length && nearest.kind === "ready" ? (
+					<ValueRow
+						label={t("repoSource")}
+						control={
+							<LocationPicker
+								workspace={workspace}
+								look="row"
+								takes="choice"
+								value={nearest.defaults?.location ?? null}
+							/>
+						}
+					/>
+				) : null}
 				{repos.map((repo) => (
 					<ValueRow key={repo.name} label={repo.name} value={repo.folder} />
 				))}
@@ -56,7 +70,7 @@ export function CoordinatorSettings({
 		<Stack align="stretch" data-coordinator-settings="" gap="medium">
 			<GoalField configure={configure} goal={goal} />
 			<LimitPick configure={configure} limit={limit} />
-			<Folders workspace={workspace} repos={repos} configure={configure} />
+			<Folders nearest={nearest} workspace={workspace} repos={repos} configure={configure} />
 		</Stack>
 	);
 }
@@ -118,23 +132,45 @@ function LimitPick({ limit, configure }: { readonly limit: number; readonly conf
 	);
 }
 
+function suggestedName(folder: string) {
+	const name = lastName(folder)
+		.replace(/[\r\n]/g, " ")
+		.trim();
+	return name.slice(0, REPO_NAME_MAX).trimEnd() || "default";
+}
+
 type Draft = { key: string; name: string; purpose: string; location: Location | null };
 function Folders({
+	nearest,
 	workspace,
 	repos,
 	configure,
 }: {
+	nearest: ReturnType<typeof useNearestDefaults>;
 	workspace: WorkspaceId;
 	repos: readonly Repo[];
 	configure: Configure;
 }) {
 	const { t } = useMessages(messages);
 	const action = useAction(configure);
-	const nearest = useNearestDefaults(workspace);
-	const [draft, setDraft] = useState<Draft[]>();
+
+	const [draft, update] = useState<{ rows: Draft[]; expected: Repo[] }>();
+	function setDraft(rows: Draft[]) {
+		update((current) => ({ rows, expected: current?.expected ?? [...repos] }));
+	}
+	const source = draft?.expected ?? repos;
+	const location = nearest.kind === "ready" ? nearest.defaults?.location : undefined;
+	// Keep the inherited folder in the first draft as well. Merely viewing it never writes a directory.
+	const inherited = !source.length && location?.kind === "folder" ? location.location : undefined;
+	const initial = inherited ? [{ ...inherited, name: suggestedName(inherited.folder), purpose: "" }] : source;
 	const rows =
-		draft ??
-		repos.map(({ name, purpose, machine, folder }) => ({ key: name, name, purpose, location: { machine, folder } }));
+		draft?.rows ??
+		initial.map(({ name, purpose, machine, folder }) => ({
+			key: name,
+			name,
+			purpose,
+			location: { machine, folder },
+		}));
 	function edit(i: number, patch: Partial<Draft>) {
 		setDraft(rows.map((row, index) => (index === i ? { ...row, ...patch } : row)));
 	}
@@ -143,13 +179,20 @@ function Folders({
 			location ? [{ name: name.trim(), purpose: purpose.trim(), ...location }] : [],
 		);
 		if (repos.length !== rows.length) return;
-		const result = await action.run((ctx) => configure.setRepos({ repos }, ctx));
-		if (result.kind === "done") setDraft((current) => (current === draft ? undefined : current));
+		const result = await action.run((ctx) => configure.setRepos({ repos, expected: draft?.expected }, ctx));
+		if (result.kind === "done") update((current) => (current === draft ? undefined : current));
 	}
 	return (
 		<Stack align="stretch" gap="medium">
 			<strong>{t("repos")}</strong>
 			<RowNote>{t("repoOrder")}</RowNote>
+			{!source.length && nearest.kind === "failed" ? <ErrorLine text={nearest.error} /> : null}
+			{!source.length && nearest.kind === "ready" && !inherited ? (
+				<RowNote data={{ "data-session-scratch": "" }}>
+					{t(location?.kind === "scratch" ? "repoScratch" : "repoUnset")}
+				</RowNote>
+			) : null}
+			{inherited ? <RowNote data={{ "data-session-folder": "" }}>{t("repoInherited")}</RowNote> : null}
 			{rows.map((row, i) => (
 				<div className={styles.repoEdit} key={row.key}>
 					<Field.Root>
@@ -177,7 +220,11 @@ function Folders({
 						value={row.location}
 						onChange={(location) => edit(i, { location })}
 					/>
-					<Button hierarchy="tertiary" onClick={() => setDraft(rows.filter((_, index) => index !== i))}>
+					<Button
+						data-remove-repo=""
+						hierarchy="tertiary"
+						onClick={() => setDraft(rows.filter((_, index) => index !== i))}
+					>
 						{t("repoRemove")}
 					</Button>
 				</div>
@@ -185,7 +232,8 @@ function Folders({
 			<ErrorLine text={action.error} />
 			<Button
 				hierarchy="secondary"
-				disabled={nearest.kind === "loading"}
+				data-add-repo=""
+				disabled={!source.length && nearest.kind !== "ready"}
 				onClick={() => setDraft([...rows, { key: crypto.randomUUID(), name: "", purpose: "", location: null }])}
 			>
 				{t("repoAdd")}

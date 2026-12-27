@@ -391,4 +391,24 @@ describe("a thread with a worktree", () => {
 		await assert.rejects(started(tea, {}));
 		assert.ok(existsSync(join(checkoutRoot(), "fix-login", "important")));
 	});
+	it("keeps scratch available alongside saved names without taking over a repo named scratch", async () => {
+		const machine = await thisDevice();
+		const tea = await coordinatorAnswering(world, ["Ready."], { location: { kind: "scratch", machine } });
+		const repos = [{ name: "scratch", purpose: "Shop", machine, folder: repository as FolderPath }];
+		await coordinating(world, world.owner, tea, (ref, ctx) => withTicks(ref, "configure")!.setRepos({ repos }, ctx));
+		const list = await asAgents(world, tea, tea.session, (ref, ctx) => ref.look({}, ctx));
+		assert.deepEqual(
+			list.repos.map((r) => r.name),
+			["scratch", "scratch-2"],
+		);
+		const model = await modelAnswering(world, [
+			callAnswer("bash", { command: "test ! -e web/page.txt && echo EMPTY" }),
+			"Finished.",
+		]);
+		const { thread } = await asAgents(world, tea, tea.session, (ref, ctx) =>
+			ref.start({ title: "No repo", brief: "Check", model, repo: "scratch-2" }, ctx),
+		);
+		const said = await saidIn(world, thread, (t) => t.includes("Finished."), "answer");
+		assert.match(said, /toolResult: EMPTY/);
+	});
 });

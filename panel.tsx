@@ -23,7 +23,8 @@ import {
 	useWatch,
 } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame, StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
-import { type ReactNode, useContext, useMemo } from "react";
+import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
+import { type ReactNode, useContext, useMemo, useState } from "react";
 import styles from "./app.module.css";
 import { ContextTab } from "./context.tsx";
 import type { CoordinatorKind } from "./contract.ts";
@@ -265,9 +266,12 @@ function RepoStarts({
 	const action = useAction(held);
 	const configure = held.can.configure;
 	const repos = useWatch(configure?.repos);
+	const nearest = useNearestDefaults(workspace);
+	const scratch = nearest.kind === "ready" && nearest.defaults?.location?.kind === "scratch";
+	const [useScratch, setUseScratch] = useState(false);
 	if (!configure) return <NotAvailable />;
 	if (!repos) return null;
-	if (!repos.length) return <StartComposer place={workspace} onStarted={open} />;
+	if (!repos.length || (useScratch && scratch)) return <StartComposer place={workspace} onStarted={open} />;
 	return (
 		<div className={styles.repoStarts}>
 			<span>{t("repoHint")}</span>
@@ -286,6 +290,16 @@ function RepoStarts({
 					{r.name}
 				</Button>
 			))}
+			{scratch ? (
+				<Button
+					data-start-scratch=""
+					hierarchy="tertiary"
+					disabled={action.pending}
+					onClick={() => setUseScratch(true)}
+				>
+					{t("scratchStart")}
+				</Button>
+			) : null}
 			<ErrorLine text={action.error} />
 		</div>
 	);

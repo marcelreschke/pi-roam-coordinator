@@ -143,7 +143,7 @@ export const CoordinatorStore = coordinatorPlugin.local("store", {
 	members: {
 		assignments: queries(Assignment, { all: One, one: obj(OfThread) }),
 		directories: queries(Directory, { one: One }),
-		setRepos: method(Directory, nul()),
+		setRepos: method(obj({ coordinator: CoordinatorId, repos: Repos, expected: opt(Repos) }), nul()),
 		coordinators: queries(StoredCoordinator, { one: One, ofSession: obj({ session: str() }), all: obj({}) }),
 		/** `here`: a Coordinator's live ones, the newest first; `of`: those of the sessions named. */
 		threads: queries(NotedThread, { here: One, of: obj({ coordinator: CoordinatorId, sessions: arr(SessionId) }) }),
@@ -288,9 +288,26 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						query(Directories).where((row) => eq(row.coordinator, coordinator)),
 				},
 			),
-			setRepos: (row, ctx) =>
+			setRepos: ({ coordinator, repos, expected }, ctx) =>
 				self.tx(async (tx) => {
-					tx.put(directories, row);
+					if (expected) {
+						const current = (await tx.get(directories, { coordinator }))?.repos ?? [];
+						if (
+							current.length !== expected.length ||
+							current.some(({ name, machine, folder, purpose }, i) => {
+								const prior = expected[i];
+								return (
+									!prior ||
+									prior.name !== name ||
+									prior.machine !== machine ||
+									prior.folder !== folder ||
+									prior.purpose !== purpose
+								);
+							})
+						)
+							throw invalid("args", "Repositories changed. Reopen Settings to see the saved list.");
+					}
+					tx.put(directories, { coordinator, repos });
 					return null;
 				}, ctx),
 			coordinators: self.queries(

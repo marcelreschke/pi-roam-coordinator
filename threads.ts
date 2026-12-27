@@ -25,7 +25,7 @@ import type { MachineKeep } from "@earendil-works/pi-roam/v1/server/environments
 import { checkMachine, machineAnswer, placedLocation } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionControl, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import type { CoordinatorId, Started, Target, ThreadLook, WorktreeAsk } from "./contract.ts";
+import type { CoordinatorId, Repo, RepoChoice, Started, Target, ThreadLook, WorktreeAsk } from "./contract.ts";
 import { MAKER } from "./maker.ts";
 import { ThreadMessages } from "./own.ts";
 
@@ -81,14 +81,25 @@ function inTurn<T>(
 	return acting.turns.in(givingTo(acting.coordinator), () => asCoordinator(acting, act, ctx));
 }
 
-async function choices({ store, coordinator }: Acting, own: Own, root: Ctx<PiRoamPrincipal>) {
+function hasFolder(repo: RepoChoice): repo is Repo {
+	return "folder" in repo;
+}
+async function choices({ store, coordinator }: Acting, own: Own, root: Ctx<PiRoamPrincipal>): Promise<RepoChoice[]> {
 	const saved = (await store.directories.one.page({ coordinator }, 1, root)).items[0]?.repos;
-	if (saved?.length) return saved;
 	const { location } = await nearestDefaults(own.place, root);
+	// Scratch is a live choice, never a path stored in the list. Keep the saved default first.
+	if (location?.kind !== "folder") {
+		if (saved?.length && location === null) return saved;
+		const names = new Set(saved?.map((repo) => repo.name.toLowerCase()));
+		let name = saved?.length ? "scratch" : "default";
+		for (let i = 2; names.has(name); i++) name = `scratch-${i}`;
+		return [...(saved ?? []), { name, purpose: "Fresh empty scratch folder for this thread; no repo" }];
+	}
+	if (saved?.length) return saved;
 	const first = {
 		name: "default" as const,
 		purpose: "Session defaults",
-		...(location?.kind === "folder" ? location.location : {}),
+		...location.location,
 	};
 	return [first];
 }
@@ -114,7 +125,7 @@ export function start(acting: Acting, args: StartArgs, ctx: Ctx<PiRoamPrincipal>
 		const repo = args.repo === undefined ? repos[0] : repos.find((r) => r.name === args.repo);
 		if (!repo) throw invalid("args", `Unknown repo; choose ${repos.map((r) => r.name).join(", ")}`);
 		let target: MadeWorktree["location"] | undefined;
-		if (repo.machine && repo.folder) {
+		if (hasFolder(repo)) {
 			const { machine, folder } = repo;
 			checkMachine(
 				machine,

@@ -82,7 +82,7 @@ someone the chat's session alone was shared with. Their role in the place decide
 ## Repositories and worktrees
 
 In Settings → Coordinator → Repos, add named folders and their purpose. These are visible to workspace members;
-only add trusted folders. Until configured, `default` follows Session defaults, and New thread keeps the usual composer. Once configured,
+only add trusted folders. Until configured, `default` follows Session defaults, and New thread keeps the usual composer. Settings previews the inherited location. Adding a folder keeps an inherited folder as the first editable row; only Save changes the list. If Session defaults specify scratch, a fresh scratch folder remains a separate choice, never a saved path. Once configured,
 the first folder is the default. New thread opens an empty session in the chosen folder before composing. A folder need not be a git repo.
 
 The coordinator reads `look().repos` and chooses `repo` by name, asking when unclear. It is instructed to request

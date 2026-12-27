@@ -136,7 +136,7 @@ export default defineFacet((host, self) => {
 						[theRow(), self.liveQuery(store.directories.one, { coordinator }, { first: 1 })],
 						([own, { rows }]) => (own === null || caller.kind !== "person" ? [] : (rows[0]?.repos ?? [])),
 					),
-				setRepos: ({ repos }, ctx) =>
+				setRepos: ({ repos, expected }, ctx) =>
 					host().root(async (root) => {
 						const own = (await store.coordinators.one.page({ coordinator }, 1, root)).items[0];
 						if (own?.place !== workspace || caller.kind !== "person")
@@ -156,7 +156,7 @@ export default defineFacet((host, self) => {
 							);
 							placed.push({ ...repo, ...(await placedLocation(workspace, { machine, folder }, root)) });
 						}
-						return store.setRepos({ coordinator, repos: placed }, root);
+						return store.setRepos({ coordinator, repos: placed, expected }, root);
 					}, ctx),
 				goal: () => self.derive([theRow()], ([own]) => own?.goal ?? null),
 				// Cast: `""` until made, else the id the store was given.

@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
+	idOf,
 	MyMarks,
 	type SessionId,
 	until,
@@ -18,6 +19,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { Machine, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ServerRuntime, type Submitted } from "@earendil-works/pi-roam/v1/server";
 import { ReadAt } from "@earendil-works/pi-roam/v1/sessions";
@@ -50,6 +52,7 @@ import {
 	saidIn,
 	say,
 	script,
+	seeded,
 	sessionsIn,
 	startOn,
 	type Tea,
@@ -843,20 +846,11 @@ it("labels resolved worktrees and starts a manual thread in a named folder", BRO
 	await b.click("[data-inspect]");
 	await b.wait(shown("[data-checked]"));
 	await shot(b, "repos");
-	await b.click("[data-coordinator-set-up]");
-	await b.wait(shown("[data-coordinator-settings-screen]"));
-	await b.settled("[data-coordinator-settings-screen]");
-	await b.evaluate(
-		`Array.from(document.querySelectorAll('[data-coordinator-settings-screen] a,[data-coordinator-settings-screen] button')).find(e=>e.textContent.trim()==='Coordinator').click()`,
-	);
+	await openRepoSettings(b);
 	await b.wait(shown("[data-repo-name]"));
 	await b.settled("[data-coordinator-settings-screen]");
 	await shot(b, "repos-settings");
-	await b.evaluate(
-		`(()=>{const field=document.querySelector('textarea[data-repo-name], [data-repo-name] textarea');field.focus();field.select();document.execCommand('insertText',false,'Web')})()`,
-	);
-	await b.wait(shown("[data-save-repos]"));
-	await b.evaluate(`document.querySelector('[data-save-repos]').click()`);
+	await renameAndSave(b);
 	await b.wait(`!document.querySelector('[data-save-repos]')`);
 	await b.back();
 	await b.wait(shown("[data-things-workspace-settings]"));
@@ -869,4 +863,104 @@ it("labels resolved worktrees and starts a manual thread in a named folder", BRO
 	await b.wait(shown("[data-coordinator-thread] [data-composer]"));
 	const sessions = await sessionsIn(world, world.owner, tea.place, (n) => n.length === 3, "manual thread");
 	assert.ok(sessions.has("Notes"));
+});
+
+async function openRepoSettings(b: Browser) {
+	await b.click("[data-coordinator-set-up]");
+	await b.wait(shown("[data-coordinator-settings-screen]"));
+	await b.settled("[data-coordinator-settings-screen]");
+	await b.evaluate(
+		`Array.from(document.querySelectorAll('[data-coordinator-settings-screen] a,[data-coordinator-settings-screen] button')).find(e=>e.textContent.trim()==='Coordinator').click()`,
+	);
+	await b.wait(shown("[data-coordinator-limit]"));
+	await b.settled("[data-coordinator-settings-screen]");
+}
+async function defaultsCase(kind: "folder" | "scratch" | "unset") {
+	const world = await opened(DESKTOP, "dark");
+	const thing = await seeded(world, ThisDevice);
+	const machine = idOf(Machine, { thing, kind: ThisDevice.name, implements: Machine.name })!;
+	const folder = join(world.t.home, "Kitchen");
+	await mkdir(folder);
+	const tea = await coordinatorAnswering(world, ["Ready."], {
+		...(kind === "unset"
+			? {}
+			: { location: kind === "folder" ? { kind, location: { machine, folder } } : { kind, machine } }),
+	});
+	const b = page.browser;
+	await page.open(`/at/w/${tea.place}/-/~standalone?app=badlogic.coordinator.app`);
+	await b.wait(shown("[data-coordinator-set-up]"));
+	await openRepoSettings(b);
+	return { world, tea, b };
+}
+const REPO_INPUT = "textarea[data-repo-name], [data-repo-name] textarea";
+const repoNames = (b: Browser) =>
+	b.evaluate<string[]>(`Array.from(document.querySelectorAll('${REPO_INPUT}'), e=>e.value)`);
+it("keeps the session folder first when adding a repo without implicit saves", BROWSER, async () => {
+	const { world, tea, b } = await defaultsCase("folder");
+	assert.deepEqual(await repoNames(b), ["Kitchen"]);
+	assert.match(await b.text("[data-coordinator-settings-screen]"), /Session defaults/i);
+	await shot(b, "folder");
+	assert.equal(await b.evaluate(shown("[data-save-repos]")), false);
+	await b.click("[data-add-repo]");
+	assert.deepEqual(await repoNames(b), ["Kitchen", ""]);
+	await coordinating(world, world.owner, tea, async (ref, ctx) =>
+		assert.deepEqual(await until(withTicks(ref, "read")!.repos, () => true, within("saved repos", ctx)), []),
+	);
+});
+it("explains fresh scratch folders and still offers scratch after saving named folders", BROWSER, async () => {
+	const { world, tea, b } = await defaultsCase("scratch");
+	assert.match(await b.text("[data-coordinator-settings-screen]"), /Session defaults.*(scratch|Scratch)/s);
+	assert.deepEqual(await repoNames(b), []);
+	await shot(b, "scratch");
+	await b.click("[data-add-repo]");
+	assert.deepEqual(await repoNames(b), [""]);
+	await b.back();
+	await b.wait(shown("[data-things-workspace-settings]"));
+	await b.back();
+	await addShop(world, tea);
+	await b.click("[data-coordinator-new]");
+	await b.wait(shown('[data-open-repo="Shop"]'));
+	assert.equal(await b.evaluate(shown("[data-start-scratch]")), true);
+	await b.click("[data-start-scratch]");
+	await b.wait(shown(`[data-coding-start-composer="${tea.place}"]`));
+});
+it("does not prepend an inherited folder to saved repositories", BROWSER, async () => {
+	const { world, tea, b } = await defaultsCase("folder");
+	await addShop(world, tea);
+	await b.wait(`document.querySelectorAll('${REPO_INPUT}').length===2`);
+	assert.deepEqual(await repoNames(b), ["Shop", "Notes"]);
+	assert.equal(await b.evaluate(shown("[data-session-folder]")), false);
+	await shot(b, "saved");
+	await b.click("[data-add-repo]");
+	assert.deepEqual(await repoNames(b), ["Shop", "Notes", ""]);
+});
+
+it("explains an unset folder in Session defaults", BROWSER, async () => {
+	const { b } = await defaultsCase("unset");
+	assert.match(await b.text("[data-coordinator-settings-screen]"), /Session defaults: (No folder|Kein Ordner)/);
+	await shot(b, "unset");
+});
+
+async function renameAndSave(b: Browser) {
+	await b.evaluate(
+		`(()=>{const field=document.querySelector('${REPO_INPUT}');field.focus();field.select();document.execCommand('insertText',false,'Web')})()`,
+	);
+	await b.wait(shown("[data-save-repos]"));
+	await b.evaluate(`document.querySelector('[data-save-repos]').click()`);
+}
+it("refuses to overwrite a repo list saved during an inherited draft", BROWSER, async () => {
+	const { world, tea, b } = await defaultsCase("folder");
+	await b.click("[data-add-repo]");
+	await addShop(world, tea);
+	assert.equal(await b.evaluate(shown("[data-session-folder]")), true);
+	await b.evaluate(`document.querySelectorAll('[data-remove-repo]')[1].click()`);
+	await b.wait(shown("[data-save-repos]"));
+	await b.evaluate(`document.querySelector('[data-save-repos]').click()`);
+	await b.settled("[data-coordinator-settings-screen]");
+	await coordinating(world, world.owner, tea, async (ref, ctx) =>
+		assert.deepEqual(
+			(await until(withTicks(ref, "read")!.repos, () => true, within("saved repos", ctx))).map((r) => r.name),
+			["Shop", "Notes"],
+		),
+	);
 });

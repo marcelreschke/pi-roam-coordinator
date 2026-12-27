@@ -14,6 +14,7 @@ import {
 	parentPath,
 	reportError,
 	resolvedPath,
+	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { placedFolder, Things } from "@earendil-works/pi-roam/v1/server";
@@ -54,6 +55,8 @@ export type MadeWorktree = {
 	readonly location: { readonly machine: MachineId; readonly folder: FolderPath };
 	/** Removes it and its branch again, with everything in it: only for one no thread began in. Never rejects. */
 	readonly undo: () => Promise<void>;
+	/** Drop this start’s short-lived lock after the session exists. */
+	readonly keep: () => Promise<void>;
 };
 
 /** Makes the worktree `ask` describes for a new thread of `own` named `title`; refused, in words, where it can't be. */
@@ -81,30 +84,32 @@ export async function makeWorktree(
 	const base = ref === "HEAD" ? commit : ref;
 	const parent = worktreesFolder(host.uploads, repository.name);
 	const { branch, path } = await claimBranch(repository, parent, nameOf(ask.name ?? title), commit, root);
-	const undo = async () => {
+	const claim = `coordinator-${uuidv7()}`;
+	const finish = async (keepTree: boolean) => {
 		// Under a context of its own, the machine reached anew: the caller's may have ended, or the connection.
 		try {
 			await server().root(async (ctx) => {
 				const again = await reachMachine(await ctx.get(Things, {}), keep(), own.place, machine, ctx);
 				if (again === undefined) throw new Error("the machine can't be reached");
-				await remove({ ...repository, host: again }, path, branch, commit, ctx);
+				await finishClaim({ ...repository, host: again }, { path, branch, commit, claim }, keepTree, ctx);
 			}, BACKGROUND_CONTEXT);
 		} catch (error) {
-			reportError(`coordinator: removing worktree ${path} and its branch ${branch}`, error);
+			reportError(`coordinator: releasing worktree claim for ${path} and its branch ${branch}`, error);
 		}
 	};
 	try {
 		root.abortSignal?.throwIfAborted();
-		await must(repository, ["worktree", "add", "--", path, branch], root);
+		await must(repository, ["worktree", "add", "--lock", "--reason", claim, "--", path, branch], root);
 		const top = await placedFolder(host.env, path, root);
 		if (!top.ok) throw refused(top.error.message);
 		return {
 			worktree: { folder: top.value, branch, base },
 			location: { machine, folder: await sameFolderIn(repository, top.value, root) },
-			undo,
+			undo: () => finish(false),
+			keep: () => finish(true),
 		};
 	} catch (error) {
-		await undo();
+		await finish(false);
 		throw error;
 	}
 }
@@ -206,17 +211,29 @@ async function freeName(repository: Repository, parent: string, name: string, co
 	}
 }
 
-/** A path alone is no proof of ownership: another checkout may have won the race to it. */
-async function remove(repo: Repository, path: string, branch: string, commit: string, context: Context) {
+/** Only this start's random lock identifies its checkout. Leave another owner's files and refs alone. */
+async function finishClaim(
+	repo: Repository,
+	{ path, branch, commit, claim }: { path: string; branch: string; commit: string; claim: string },
+	keepTree: boolean,
+	context: Context,
+) {
 	const ref = `refs/heads/${branch}`;
-	const list = await must(repo, ["worktree", "list", "--porcelain", "-z"], context);
-	const ours = list.split("\0\0").some((entry) => {
-		const fields = entry.split("\0");
-		return fields[0] === `worktree ${path}` && fields.includes(`branch ${ref}`) && fields.includes(`HEAD ${commit}`);
-	});
-	// Git locks a worktree during checkout. Refuse to touch a different branch or new commits.
-	if (ours) await must(repo, ["worktree", "remove", "--force", "--force", "--", path], context);
-	if ((await commitOf(repo, ref, context)) === commit) await must(repo, ["branch", "-D", "--", branch], context);
+	const entries = async () =>
+		(await must(repo, ["worktree", "list", "--porcelain", "-z"], context))
+			.split("\0\0")
+			.map((entry) => entry.split("\0"));
+	const fields = (await entries()).find((entry) => entry[0] === `worktree ${path}`);
+	if (fields?.includes(`locked ${claim}`)) {
+		if (keepTree || !fields.includes(`branch ${ref}`) || !fields.includes(`HEAD ${commit}`)) {
+			await must(repo, ["worktree", "unlock", "--", path], context);
+		} else {
+			await must(repo, ["worktree", "remove", "--force", "--force", "--", path], context);
+		}
+	}
+	if (keepTree || (await entries()).some((entry) => entry.includes(`branch ${ref}`))) return;
+	// Compare and delete as one ref transaction. Never drop a branch that acquired a new commit.
+	await must(repo, ["update-ref", "--no-deref", "-d", ref, commit], context);
 }
 
 /** A shared folder need not be a git repository. A branch label is best effort. */

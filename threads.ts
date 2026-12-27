@@ -162,6 +162,7 @@ async function begin(
 		await made?.undo();
 		throw error;
 	}
+	await made?.keep();
 	const assigned = target ? { target } : {};
 	const row = { ...assigned, started: true, givenAt: epochNow(), line: lineOf(args.brief), touchedAt: BEFORE_ALL };
 	await store.setThread({ coordinator, session: thread, ...row }, root);

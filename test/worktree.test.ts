@@ -181,6 +181,7 @@ describe("a thread with a worktree", () => {
 		assert.match(said, /You work in a git worktree made for you: [^\n]*\n\nFix it\./);
 		assert.ok(said.includes(`${join(top, "web")}\ncoordinator/fix-login\none`), said);
 		assert.equal(git("branch", "--show-current"), "main");
+		assert.doesNotMatch(git("worktree", "list", "--porcelain"), /locked/);
 	});
 
 	it("goes in the repository's folder also when the threads work in another worktree of it", async () => {
@@ -374,5 +375,14 @@ describe("a thread with a worktree", () => {
 			),
 			/not available/,
 		);
+	});
+	it("never removes a checkout reclaimed with another lock even on the same commit", async () => {
+		const tea = await coordinatorIn(repository);
+		await afterCheckout(
+			"git worktree unlock . 2>/dev/null || true; git worktree lock --reason someone-else .; exit 1",
+		);
+		await assert.rejects(started(tea, {}));
+		assert.match(git("worktree", "list", "--porcelain"), /locked someone-else/);
+		assert.equal(left().branches, "coordinator/fix-login");
 	});
 });

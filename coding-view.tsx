@@ -1,4 +1,4 @@
-// Prototype: the same coordinator inside Coding. Keep the workspace as the target for panel navigation.
+// The same coordinator inside Coding. Keep the workspace as the target for panel navigation.
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { useLinks, type WorkspaceViewProps } from "@earendil-works/pi-roam/v1/web";

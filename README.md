@@ -24,6 +24,17 @@ It makes no coordinator by itself, only the **Coordinator tools** in the Global 
 which agents make one. Press its tile on Home, then **New coordinator**; or **+ New** in any place, then Coordinator. An
 agent makes one when asked to, where it may make places.
 
+## Open a coordinator
+
+Click a coordinator in Coding to see the chat and its threads alongside your projects. Choose **Open in Coordinator**
+to work without the sidebar. Existing coordinators work the same way, without changing their settings.
+
+- Open a thread from **Threads** to keep the coordinator beside it. Close it to return to the list. A thread opened
+  from Coding's sidebar uses Coding's own session view instead.
+- To share just one thread, share the session itself. A link to the panel in Coding requires access to the coordinator.
+- On a desktop, drag the divider or focus it and use the arrow keys. The chat starts at half the width. Your browser
+  remembers the proportion for both views. On a phone, use **Chat**, **Threads** and **Context** instead.
+
 ## How it works
 
 - **A coordinator** is a place. It holds the coordinator's own session, the chat, and its threads: ordinary sessions
@@ -100,4 +111,6 @@ npm run check
 npm test
 # the app in a real browser (a Chromium at CHROMIUM_BIN), leaving screenshots in a folder:
 CHROMIUM_BIN=<chromium> COORDINATOR_SHOTS=<folder> npm run test:page
+# Also exercise an upgrade using a copy of an earlier release:
+CHROMIUM_BIN=<chromium> COORDINATOR_BEFORE=<plugin-folder> npm test
 ```

@@ -43,11 +43,10 @@ import {
 	worldOf,
 } from "./world.ts";
 
-const demo = process.env.COORDINATOR_DEMO === "1";
 const SHOTS = process.env.COORDINATOR_SHOTS;
 
 const BROWSER = {
-	timeout: demo ? 720_000 : 120_000,
+	timeout: 120_000,
 	skip: process.env.CHROMIUM_BIN === undefined ? "no CHROMIUM_BIN" : false,
 };
 
@@ -134,7 +133,7 @@ async function busy(world: World): Promise<Tea & { readonly black: SessionId; re
 }
 
 describe("the app", () => {
-	it("prototype: switches projects in Coding and keeps the coordinator when navigating threads", BROWSER, async () => {
+	it("switches projects in Coding and keeps the coordinator when navigating threads", BROWSER, async () => {
 		const world = await opened({ ...DESKTOP, width: 1500 });
 		const b = page.browser;
 		const project = async (name: string) => {
@@ -194,11 +193,6 @@ describe("the app", () => {
 			await b.wait(`document.body.innerText.includes("The first note")`);
 			await b.settled(link);
 			await shot(b, "coding");
-			if (demo) {
-				console.log("Prototype ready. The isolated browser will close after ten minutes.");
-				await new Promise((resolve) => setTimeout(resolve, 600000));
-				return;
-			}
 			await b.click(link);
 			await b.wait(shown(detail));
 			await ready(a);
@@ -494,7 +488,7 @@ async function shot(b: Browser, name: string): Promise<void> {
 }
 
 if (process.env.COORDINATOR_BEFORE)
-	it("prototype: opens an existing coordinator after applying the new web facet", BROWSER, async () => {
+	it("opens a coordinator created before the Coding view without migrating its app preference", BROWSER, async () => {
 		const old = await pluginCopy(process.env.COORDINATOR_BEFORE);
 		try {
 			page = await openPage(

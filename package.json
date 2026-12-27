@@ -32,7 +32,6 @@
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
 		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
-		"prototype": "COORDINATOR_DEMO=1 CHROMIUM_BIN=\"$PWD/test/show-chrome.sh\" node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=750000 --test-name-pattern='prototype: switches' test/shots.test.ts",
 		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 test/shots.test.ts"
 	}
 }

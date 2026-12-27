@@ -1,3 +1,10 @@
+## [Unreleased]
+
+### Added
+
+- Open coordinators in Coding beside the project list, or separately with **Open in Coordinator**.
+- Adjust the split between the chat and its panel on a desktop. The browser remembers the proportion.
+
 ## [0.2.0]
 
 ### Added

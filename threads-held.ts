@@ -18,17 +18,12 @@ export type ThreadsHeld =
 	| NotReady
 	| {
 			readonly kind: "ready";
+			readonly sessions: ReadonlySet<SessionId>;
 			readonly groups: ReadonlyMap<Group, readonly Thread<RequestView>[]>;
 			readonly count: number;
 			/** Nothing was said here yet: no thread, and no answer of the coordinator's. */
 			readonly fresh: boolean;
 	  };
-
-/** Does this session belong to the threads the reader can open here? */
-export function hasThread(threads: Extract<ThreadsHeld, { kind: "ready" }>, session: SessionId): boolean {
-	for (const group of threads.groups.values()) if (group.some((row) => row.session === session)) return true;
-	return false;
-}
 
 const CHILDREN = ["children"] as const;
 
@@ -55,7 +50,13 @@ export function useThreads(workspace: WorkspaceId, held: CoordinatorHeld): Threa
 		const chat = hold.held.data.children.rows.find((row) => sessionOf(row.workspace) === own)?.presence;
 		const quiet =
 			chat?.kind === "present" && chat.attention === "none" && (chat.summary?.answeredAt ?? NO_TIME) === NO_TIME;
-		return { kind: "ready", groups, count: rows.length, fresh: rows.length === 0 && quiet };
+		return {
+			kind: "ready",
+			sessions: new Set(rows.map((row) => row.session)),
+			groups,
+			count: rows.length,
+			fresh: rows.length === 0 && quiet,
+		};
 	}, [hold, notes, own, requests]);
 }
 

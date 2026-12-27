@@ -34,7 +34,7 @@ import { Overview } from "./overview.tsx";
 import { type AppRoute, appRoute, CHAT, panelPiece, type Route, type Shown } from "./route.ts";
 import { ClosedThread } from "./slots.ts";
 import { type ThreadActs, ThreadHead } from "./thread-head.tsx";
-import { hasThread, type ThreadsHeld } from "./threads-held.ts";
+import type { ThreadsHeld } from "./threads-held.ts";
 
 /** What the app reads of the Coordinator. */
 export const COORDINATOR_READ = ["goal", "session", "threads"] as const;
@@ -77,7 +77,7 @@ export function Panel(props: PanelProps) {
 			// A pasted subroute may name a session outside this coordinator. Only host visible children.
 			if (route.value.kind === "thread") {
 				if (props.threads.kind !== "ready") return <HoldState hold={props.threads} />;
-				if (!hasThread(props.threads, shown.session)) return <NotAvailable />;
+				if (!props.threads.sessions.has(shown.session)) return <NotAvailable />;
 			}
 			return <OpenedThread {...props} session={shown.session} />;
 		case "target":

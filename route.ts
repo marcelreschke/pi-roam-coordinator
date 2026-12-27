@@ -4,6 +4,7 @@
 
 import { checkValue, type SessionId, sessionOf, type ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { RouteShape, Target, ViewRoute } from "@earendil-works/pi-roam/v1/web";
+import { CoordinatorApp } from "./contract.ts";
 
 /**
  * The app's piece: none is the workspace itself (its chat, on a desktop beside its threads), `~threads` and `~context`
@@ -33,23 +34,15 @@ export const SETTINGS: AppRoute = { kind: "settings" };
 export const appRoute: RouteShape<AppRoute> = {
 	parse: (segments) => {
 		const [first] = segments;
-		switch (first) {
-			case "~thread": {
-				const id = segments[1];
-				return segments.length === 2 && id && checkValue(WorkspaceId, id) === undefined
-					? { value: { kind: "thread", session: sessionOf(id as WorkspaceId) }, inner: [] }
-					: undefined;
-			}
-			case "~standalone":
-			case "~threads":
-			case "~context":
-			case "~startThread":
-			case "~new":
-			case "~settings":
-				return segments.length === 1 ? { value: { kind: KINDS[first] }, inner: [] } : undefined;
-			default:
-				return { value: CHAT, inner: segments };
+		if (first === "~thread") {
+			const id = segments[1];
+			return segments.length === 2 && id && checkValue(WorkspaceId, id) === undefined
+				? { value: { kind: "thread", session: sessionOf(id as WorkspaceId) }, inner: [] }
+				: undefined;
 		}
+		if (first && Object.hasOwn(KINDS, first))
+			return segments.length === 1 ? { value: { kind: KINDS[first as keyof typeof KINDS] }, inner: [] } : undefined;
+		return { value: CHAT, inner: segments };
 	},
 	format: (value) =>
 		value.kind === "thread" ? ["~thread", value.session] : value.kind === "chat" ? [] : [`~${value.kind}`],
@@ -65,12 +58,12 @@ const KINDS = {
 } as const;
 
 /** Links inside the app must not send its chat back to the default Coding view. */
-export const STANDALONE = appRoute.format({ kind: "standalone" });
+export const STANDALONE = { kind: "app", app: CoordinatorApp, piece: appRoute.format({ kind: "standalone" }) } as const;
 
 /** Coding owns ~new itself. Keep old standalone links working, including on the phone. */
 export function panelPiece(route: AppRoute, embedded: boolean): readonly string[] {
 	if (embedded && route.kind === "new") return ["~startThread"];
-	if (!embedded && route.kind === "chat") return STANDALONE;
+	if (!embedded && route.kind === "chat") return STANDALONE.piece;
 	return appRoute.format(route);
 }
 

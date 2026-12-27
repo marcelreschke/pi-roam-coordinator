@@ -9,7 +9,7 @@ import type { EntryRendererProps } from "@earendil-works/pi-roam/v1/web/transcri
 import { useContext, useState } from "react";
 import styles from "./app.module.css";
 import type { Made, ReportData } from "./contract.ts";
-import { Embedded, threadLink } from "./embedded.ts";
+import { ChatThreads, Embedded, threadLink } from "./embedded.ts";
 import { messages } from "./messages.ts";
 import { lineOf } from "./words.ts";
 
@@ -25,7 +25,9 @@ export function ReportBody({ entry }: EntryRendererProps<ReportData>) {
 	const [open, setOpen] = useState(false);
 	const { thread, outcome, text, made = NONE } = entry.data;
 	const line = outcome === "failed" ? t("reportFailed") : outcome === "missed" ? t("reportMissed") : lineOf(text);
-	const href = links.href(...threadLink(useContext(Embedded), thread));
+	const here = useContext(ChatThreads)?.has(thread);
+	const embedded = useContext(Embedded);
+	const href = links.href(...threadLink(here ? embedded : null, thread));
 	// A line may be cut by its two rows: then the whole of it is one press away too.
 	const more = text.trim() !== line || line.length > ROWS_HOLD;
 	return (

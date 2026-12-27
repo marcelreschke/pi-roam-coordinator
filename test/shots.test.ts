@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, MyMarks, type SessionId, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { ServerRuntime, type Submitted } from "@earendil-works/pi-roam/v1/server";
 import { ReadAt } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type Browser,
@@ -30,6 +30,7 @@ import {
 	coordinatorAnswering,
 	makePlace,
 	modelAnswering,
+	moving,
 	newSession,
 	notesOf,
 	pluginCopy,
@@ -361,6 +362,20 @@ describe("the app", () => {
 		await shot(b, "15-phone-home");
 	});
 
+	it("keeps a report linked to a thread after it moves elsewhere", BROWSER, async () => {
+		const world = await opened(DESKTOP);
+		const tea = await busy(world);
+		const b = page.browser;
+		await page.open(`/at/w/${tea.place}`);
+		await expectEmbedded(b, tea);
+		const report = `[data-coordinator-report="${tea.green}"] a`;
+		await b.wait(`document.querySelector('${report}')?.href.includes("~thread/")`);
+		await moving(world, tea.place, (at, ctx) => at.moveWorkspace({ workspace: tea.green, to: world.pi }, ctx));
+		await b.wait(`document.querySelector('${report}')?.href.includes("/at/w/${tea.green}")`);
+		await b.click(report);
+		await b.wait(shown(`[data-coding-session="${tea.green}"] [data-composer]`));
+	});
+
 	it("lists the coordinators at home, makes one there, and is on Home as a tile", BROWSER, async () => {
 		const world = await opened(DESKTOP, "dark");
 		const tea = await busy(world);
@@ -502,6 +517,12 @@ async function shot(b: Browser, name: string): Promise<void> {
 	await writeFile(join(SHOTS, `${name}.png`), Buffer.from(data, "base64"));
 }
 
+function expectRollout(result: Submitted, outcome: "installed" | "removed") {
+	assert.equal(result.changes[0]?.outcome.kind, outcome, JSON.stringify(result));
+	assert.equal(result.restartNeeded, false);
+	assert.equal(result.rollout.kind, "applied");
+}
+
 if (process.env.COORDINATOR_BEFORE)
 	it(
 		"keeps work, questions and settings across a source upgrade and downgrade",
@@ -521,9 +542,7 @@ if (process.env.COORDINATOR_BEFORE)
 					const staged = await sources.stage(request.request, undefined, context);
 					if (staged.kind !== "staged") throw new Error(staged.why);
 					const result = await sources.submit([{ kind: "add", staged, turnOn: [] }], context);
-					assert.equal(result.changes[0]?.outcome.kind, "installed", JSON.stringify(result));
-					assert.equal(result.restartNeeded, false);
-					assert.equal(result.rollout.kind, "applied");
+					expectRollout(result, "installed");
 				}
 				async function remove() {
 					const current = await sources.listed({ advance() {}, end() {} }, context);
@@ -532,9 +551,7 @@ if (process.env.COORDINATOR_BEFORE)
 					assert.equal(current.value.sources.length, 1);
 					const { source, revision } = current.value.sources[0]!;
 					const result = await sources.submit([{ kind: "remove", source, revision }], context);
-					assert.equal(result.changes[0]?.outcome.kind, "removed", JSON.stringify(result));
-					assert.equal(result.restartNeeded, false);
-					assert.equal(result.rollout.kind, "applied");
+					expectRollout(result, "removed");
 				}
 				await install(old);
 				const gate = join(world.t.home, "finish-prices");

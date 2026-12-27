@@ -2,6 +2,10 @@ import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { Destination, Target } from "@earendil-works/pi-roam/v1/web";
 import { createContext } from "react";
 import { appRoute } from "./route.ts";
+
+/** A report may outlive its thread here. Only link current children into the panel. */
+export const ChatThreads = createContext<ReadonlySet<SessionId> | undefined>(undefined);
+
 export const Embedded = createContext<WorkspaceId | null>(null);
 export function threadLink(
 	workspace: WorkspaceId | null,

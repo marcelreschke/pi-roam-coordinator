@@ -30,7 +30,7 @@ import {
 import { type PointerEvent, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
 import { CoordinatorApp, type CoordinatorId, CoordinatorKind } from "./contract.ts";
-import { Embedded } from "./embedded.ts";
+import { ChatThreads, Embedded } from "./embedded.ts";
 import { HoldState } from "./hold-state.tsx";
 import { messages } from "./messages.ts";
 import { COORDINATOR_READ, type CoordinatorHeld, Panel, PanelTabs } from "./panel.tsx";
@@ -89,7 +89,11 @@ function Ready({
 			: links.href({ kind: "thing", workspace, thing: coordinator }, { kind: "settings" });
 	const title = <Title goal={held.data.goal ?? ""} name={name} settings={settings} workspace={workspace} />;
 	const panel = <Panel held={held} route={route} shown={shown} threads={threads} workspace={workspace} />;
-	const chat = <Chat held={held} route={route} />;
+	const chat = (
+		<ChatThreads.Provider value={threads.kind === "ready" ? threads.sessions : undefined}>
+			<Chat held={held} route={route} />
+		</ChatThreads.Provider>
+	);
 	// Nothing said yet, by anyone: what this place is for.
 	const fresh = threads.kind === "ready" && threads.fresh;
 	const waiting = threads.kind === "ready" ? threads.groups.get("waiting")!.length : 0;
@@ -260,12 +264,7 @@ function Title({
 							<Button
 								data-coordinator-standalone=""
 								hierarchy="tertiary"
-								onClick={() =>
-									links.open(
-										{ kind: "workspace", workspace },
-										{ kind: "app", app: CoordinatorApp, piece: STANDALONE },
-									)
-								}
+								onClick={() => links.open({ kind: "workspace", workspace }, STANDALONE)}
 							>
 								{t("standalone")}
 							</Button>
@@ -338,7 +337,7 @@ function SettingsScreen({
 }) {
 	const links = useLinks();
 	if (target.kind !== "workspace" && target.kind !== "thing") return <NotAvailable />;
-	const back = () => links.replace({ kind: "workspace", workspace }, { kind: "piece", piece: STANDALONE });
+	const back = () => links.replace({ kind: "workspace", workspace }, { kind: "piece", piece: STANDALONE.piece });
 	return (
 		<div className={styles.screen} data-coordinator-settings-screen="">
 			<div className={styles.bar}>

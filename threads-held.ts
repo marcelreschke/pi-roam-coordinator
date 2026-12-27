@@ -24,6 +24,12 @@ export type ThreadsHeld =
 			readonly fresh: boolean;
 	  };
 
+/** Does this session belong to the threads the reader can open here? */
+export function hasThread(threads: Extract<ThreadsHeld, { kind: "ready" }>, session: SessionId): boolean {
+	for (const group of threads.groups.values()) if (group.some((row) => row.session === session)) return true;
+	return false;
+}
+
 const CHILDREN = ["children"] as const;
 
 /** The threads of `workspace`, whose Coordinator is `held`. */

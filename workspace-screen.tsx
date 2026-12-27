@@ -34,7 +34,7 @@ import { Embedded } from "./embedded.ts";
 import { HoldState } from "./hold-state.tsx";
 import { messages } from "./messages.ts";
 import { COORDINATOR_READ, type CoordinatorHeld, Panel, PanelTabs } from "./panel.tsx";
-import { CHAT, type Focus, type Route, type Shown, shownAt } from "./route.ts";
+import { CHAT, type Focus, type Route, type Shown, STANDALONE, shownAt } from "./route.ts";
 import { useThreads } from "./threads-held.ts";
 
 /** What the screen takes: the workspace, what its address names (`focus`, `target`) and the app's piece. */
@@ -263,7 +263,7 @@ function Title({
 								onClick={() =>
 									links.open(
 										{ kind: "workspace", workspace },
-										{ kind: "app", app: CoordinatorApp, piece: ["~standalone"] },
+										{ kind: "app", app: CoordinatorApp, piece: STANDALONE },
 									)
 								}
 							>
@@ -338,7 +338,7 @@ function SettingsScreen({
 }) {
 	const links = useLinks();
 	if (target.kind !== "workspace" && target.kind !== "thing") return <NotAvailable />;
-	const back = () => links.replace({ kind: "workspace", workspace }, { kind: "piece", piece: ["~standalone"] });
+	const back = () => links.replace({ kind: "workspace", workspace }, { kind: "piece", piece: STANDALONE });
 	return (
 		<div className={styles.screen} data-coordinator-settings-screen="">
 			<div className={styles.bar}>

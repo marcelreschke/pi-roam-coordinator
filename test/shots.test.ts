@@ -7,8 +7,9 @@ import assert from "node:assert/strict";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, MyMarks, type SessionId, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, MyMarks, type SessionId, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { ReadAt } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type Browser,
@@ -21,6 +22,7 @@ import {
 	person,
 	TEST_MODEL_PROVIDER,
 	type Viewport,
+	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import {
 	as,
@@ -77,7 +79,10 @@ const shown = (selector: string) =>
 	`document.querySelector(${JSON.stringify(selector)})?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) === true`;
 
 /** A coordinator whose threads ask, work, are done and resolved. */
-async function busy(world: World): Promise<Tea & { readonly black: SessionId; readonly green: SessionId }> {
+async function busy(
+	world: World,
+	command = "sleep 240",
+): Promise<Tea & { readonly black: SessionId; readonly green: SessionId }> {
 	const green = await modelAnswering(world, [
 		script(
 			"return await tools.pi__markdown_documents__document__make({ name: 'Green tea', markdown: '# Green tea\\n\\nHeat water to 70-80 °C. Use 2-3 g of leaves per cup. Steep for 2-3 minutes.' });",
@@ -92,7 +97,7 @@ async function busy(world: World): Promise<Tea & { readonly black: SessionId; re
 		"I asked how strong it should be.",
 		"The black tea note is written: 2 g, three minutes.",
 	]);
-	const slow = await modelAnswering(world, [callAnswer("bash", { command: "sleep 240" })]);
+	const slow = await modelAnswering(world, [callAnswer("bash", { command }), "Prices checked."]);
 	const start = (title: string, brief: string, model: object) =>
 		`${TOOLS}start({ title: '${title}', brief: '${brief}', words: 'Notes on green and black tea, and check the shop prices', model: ${JSON.stringify(model)} })`;
 	const tea = await coordinatorAnswering(
@@ -132,6 +137,17 @@ async function busy(world: World): Promise<Tea & { readonly black: SessionId; re
 	};
 }
 
+async function expectEmbedded(b: Browser, tea: Tea) {
+	await b.wait(
+		shown(
+			`[data-coding-hosted-view] [data-coordinator-screen="${tea.place}"] [data-transcript-session="${tea.session}"] [data-composer]`,
+		),
+	);
+	await b.wait(shown("[data-coding-sidebar]"));
+}
+
+const codingRow = (id: string) => `[data-coding-row="${id}"]`;
+
 describe("the app", () => {
 	it("switches projects in Coding and keeps the coordinator when navigating threads", BROWSER, async () => {
 		const world = await opened({ ...DESKTOP, width: 1500 });
@@ -147,47 +163,41 @@ describe("the app", () => {
 		);
 		const kitchen = await project("Kitchen");
 		const garden = await project("Garden");
-		const a = await coordinatorAnswering(world, ["Ready."], {
+		const kitchenCoordinator = await coordinatorAnswering(world, ["Ready."], {
 			in: kitchen,
 			goal: "Prepare brewing notes for the kitchen",
 		});
-		await say(world, a.session, "Which note should we start with?");
-		await saidIn(world, a.session, (text) => text.includes("first note"), "chat");
-		const c = await coordinatorAnswering(world, ["Ready."], { in: garden, goal: "Plan the herb garden" });
-		const thread = await newSession(world, a.place, "Green tea", {
+		await say(world, kitchenCoordinator.session, "Which note should we start with?");
+		await saidIn(world, kitchenCoordinator.session, (text) => text.includes("first note"), "chat");
+		const gardenCoordinator = await coordinatorAnswering(world, ["Ready."], {
+			in: garden,
+			goal: "Plan the herb garden",
+		});
+		const thread = await newSession(world, kitchenCoordinator.place, "Green tea", {
 			model: await modelAnswering(world, ["Use water at 75 °C."]),
 		});
 		await say(world, thread, "What water temperature should I use?");
 		await saidIn(world, thread, (text) => text.includes("75"), "the temperature");
-		const row = (id: string) => `[data-coding-row="${id}"]`;
 		const open = async (parent: string, tea: Tea) => {
-			await b.wait(shown(row(parent)));
-			if (!(await b.evaluate(shown(row(tea.place))))) await b.click(`[data-coding-fold="${parent}"]`);
-			await b.wait(shown(row(tea.place)));
-			await b.click(row(tea.place));
-			await ready(tea);
-		};
-		const ready = async (tea: Tea) => {
-			await b.wait(
-				shown(
-					`[data-coding-hosted-view] [data-coordinator-screen="${tea.place}"] [data-transcript-session="${tea.session}"] [data-composer]`,
-				),
-			);
-			await b.wait(shown("[data-coding-sidebar]"));
+			await b.wait(shown(codingRow(parent)));
+			if (!(await b.evaluate(shown(codingRow(tea.place))))) await b.click(`[data-coding-fold="${parent}"]`);
+			await b.wait(shown(codingRow(tea.place)));
+			await b.click(codingRow(tea.place));
+			await expectEmbedded(b, tea);
 		};
 		const list = "[data-coordinator-overview]";
 		const detail = `[data-coordinator-thread="${thread}"] [data-composer]`;
 		try {
 			await page.open("/?app=pi.coding.app");
-			await open(kitchen, a);
-			await open(garden, c);
+			await open(kitchen, kitchenCoordinator);
+			await open(garden, gardenCoordinator);
 			await b.back();
-			await ready(a);
+			await expectEmbedded(b, kitchenCoordinator);
 			await b.forward();
-			await ready(c);
+			await expectEmbedded(b, gardenCoordinator);
 			await b.reload();
-			await ready(c);
-			await open(kitchen, a);
+			await expectEmbedded(b, gardenCoordinator);
+			await open(kitchen, kitchenCoordinator);
 			const link = `[data-coordinator-thread-row="${thread}"] a`;
 			await b.wait(shown(link));
 			await b.wait(`document.body.innerText.includes("The first note")`);
@@ -195,7 +205,7 @@ describe("the app", () => {
 			await shot(b, "coding");
 			await b.click(link);
 			await b.wait(shown(detail));
-			await ready(a);
+			await expectEmbedded(b, kitchenCoordinator);
 			await b.settled(detail);
 			await shot(b, "coding-thread");
 			await b.back();
@@ -204,13 +214,13 @@ describe("the app", () => {
 			await b.wait(shown(detail));
 			await b.reload();
 			await b.wait(shown(detail));
-			await ready(a);
+			await expectEmbedded(b, kitchenCoordinator);
 			await b.open(await b.evaluate<string>("location.href"));
 			await b.wait(shown(detail));
-			await ready(a);
+			await expectEmbedded(b, kitchenCoordinator);
 			await b.click("[data-coordinator-close]");
 			await b.wait(shown(list));
-			await ready(a);
+			await expectEmbedded(b, kitchenCoordinator);
 			await b.click("[data-coordinator-standalone]");
 			await b.wait(`${shown(list)} && !document.querySelector("[data-coding-sidebar]")`);
 			await b.click(link);
@@ -364,6 +374,11 @@ describe("the app", () => {
 		await b.wait(shown(`[data-coordinator-place="${tea.place}"] [data-coordinator-works="1"]`));
 		await b.settled("[data-coordinator-make-new]");
 		await shot(b, "22-list-dark");
+		await b.click(`[data-coordinator-place="${tea.place}"]`);
+		await b.wait(shown("[data-coordinator-overview]"));
+		assert.equal(await b.evaluate(shown("[data-coding-sidebar]")), false);
+		await b.back();
+		await b.wait(shown("[data-coordinator-make-new]"));
 		await b.click("[data-coordinator-make-new]");
 		await b.wait(shown("[data-coordinator-make]"));
 		await b.type("[data-coordinator-make] textarea", "A garden plan");
@@ -488,28 +503,104 @@ async function shot(b: Browser, name: string): Promise<void> {
 }
 
 if (process.env.COORDINATOR_BEFORE)
-	it("opens a coordinator created before the Coding view without migrating its app preference", BROWSER, async () => {
-		const old = await pluginCopy(process.env.COORDINATOR_BEFORE);
-		try {
-			page = await openPage(
-				{ plugins: [old, TEST_MODEL_PROVIDER], as: machineOwner, viewport: DESKTOP, ownServer: "upgrade" },
-				context,
-			);
-			const world = await worldOf(page.server);
-			const tea = await coordinatorAnswering(world, ["Ready."]);
-			const b = page.browser;
-			await page.open(`/at/w/${tea.place}`);
-			await b.wait(shown("[data-coordinator-divider]"));
-			assert.equal(await b.evaluate(shown("[data-coding-sidebar]")), false);
-			await pluginCopy(plugin, old);
-			await world.t.apply(context);
-			await page.open("/?app=pi.coding.app");
-			const row = `[data-coding-row="${tea.place}"]`;
-			await b.wait(shown(row));
-			await b.click(row);
-			await b.wait(shown(`[data-coding-hosted-view] [data-coordinator-screen="${tea.place}"] [data-composer]`));
-			await b.wait(shown("[data-coding-sidebar]"));
-		} finally {
-			await rm(old, { recursive: true, force: true });
-		}
-	});
+	it(
+		"keeps work, questions and settings across a source upgrade and downgrade",
+		{ ...BROWSER, timeout: 180_000 },
+		async () => {
+			const old = await pluginCopy(process.env.COORDINATOR_BEFORE);
+			try {
+				page = await openPage(
+					{ plugins: [TEST_MODEL_PROVIDER], as: machineOwner, viewport: DESKTOP, ownServer: "upgrade" },
+					context,
+				);
+				const world = await worldOf(page.server);
+				const sources = (await world.t.host.registry(ServerRuntime, context)).value!.plugins.sources;
+				async function install(folder: string) {
+					const request = sources.request(folder, undefined);
+					if (request.kind !== "request") throw new Error(request.why);
+					const staged = await sources.stage(request.request, undefined, context);
+					if (staged.kind !== "staged") throw new Error(staged.why);
+					const result = await sources.submit([{ kind: "add", staged, turnOn: [] }], context);
+					assert.equal(result.changes[0]?.outcome.kind, "installed", JSON.stringify(result));
+					assert.equal(result.restartNeeded, false);
+					assert.equal(result.rollout.kind, "applied");
+				}
+				async function remove() {
+					const current = await sources.listed({ advance() {}, end() {} }, context);
+					current?.detach();
+					assert.ok(current?.value.kind === "ready");
+					assert.equal(current.value.sources.length, 1);
+					const { source, revision } = current.value.sources[0]!;
+					const result = await sources.submit([{ kind: "remove", source, revision }], context);
+					assert.equal(result.changes[0]?.outcome.kind, "removed", JSON.stringify(result));
+					assert.equal(result.restartNeeded, false);
+					assert.equal(result.rollout.kind, "applied");
+				}
+				await install(old);
+				const gate = join(world.t.home, "finish-prices");
+				const tea = await busy(world, `for i in {1..150}; do test -f '${gate}' && exit 0; sleep 1; done; exit 1`);
+				await coordinating(world, world.owner, tea, (ref, ctx) =>
+					withTicks(ref, "configure")!.setLimit({ limit: 7 }, ctx),
+				);
+				const sessions = () => sessionsIn(world, world.owner, tea.place, () => true, "the thread list");
+				const original = await sessions();
+				const working = original.get("Compare the shop prices")!;
+				const [question] = await questionsFor(world, world.owner);
+				const b = page.browser;
+				async function checkState() {
+					await b.wait(shown(`[data-coordinator-group="working"] [data-coordinator-thread-row="${working}"]`));
+					await b.wait(shown(`[data-coordinator-thread-row="${tea.black}"] [data-coordinator-request]`));
+					assert.deepEqual(await sessions(), original);
+					assert.equal((await questionsFor(world, world.owner))[0]?.request, question!.request);
+					await coordinating(world, world.owner, tea, async (ref, ctx) => {
+						const held = withTicks(ref, "read")!;
+						assert.equal(await until(held.limit, () => true, within("limit", ctx)), 7);
+						assert.equal(
+							await until(held.goal, () => true, within("goal", ctx)),
+							"Short brewing notes for the kitchen wall, one per tea",
+						);
+						assert.equal(await until(held.session, () => true, within("session", ctx)), tea.session);
+					});
+					assert.equal(
+						(await notesOf(world, world.owner, tea, () => true, "notes")).find(
+							(row) => row.session === original.get("Pick a font for the wall"),
+						)?.resolved,
+						true,
+					);
+				}
+				await page.open(`/at/w/${tea.place}`);
+				await checkState();
+				assert.equal(await b.evaluate(shown("[data-coding-sidebar]")), false);
+				await page.open("/?app=pi.coding.app");
+				await remove();
+				await install(plugin);
+				await page.open("/?app=pi.coding.app");
+				await b.wait(shown(codingRow(tea.place)));
+				await b.click(codingRow(tea.place));
+				await expectEmbedded(b, tea);
+				await checkState();
+				const report = `[data-coordinator-report="${tea.green}"] a`;
+				await b.wait(shown(report));
+				await b.click(report);
+				await b.wait(shown(`[data-coordinator-thread="${tea.green}"] [data-composer]`));
+				await expectEmbedded(b, tea);
+				await b.back();
+				await checkState();
+				await page.open("/?app=pi.coding.app");
+				await remove();
+				await install(old);
+				await page.open(`/at/w/${tea.place}`);
+				await checkState();
+				assert.equal(await b.evaluate(shown("[data-coding-sidebar]")), false);
+				await writeFile(gate, "done");
+				await saidIn(world, working, (text) => text.includes("Prices checked."), "the running thread finished");
+				await b.evaluate(
+					`document.querySelector('[data-coordinator-request] [role=radio], [data-coordinator-request] input[type=radio]').click()`,
+				);
+				await b.click("[data-coordinator-request] button[type=submit]");
+				await saidIn(world, tea.black, (text) => text.includes("2 g, three minutes"), "the question answered");
+			} finally {
+				await rm(old, { recursive: true, force: true });
+			}
+		},
+	);

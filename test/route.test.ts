@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { sessionOf } from "@earendil-works/pi-roam/v1";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { type AppRoute, appRoute, CHAT, shownAt } from "../route.ts";
+import { type AppRoute, appRoute, CHAT, panelPiece, shownAt } from "../route.ts";
 
 const own = sessionOf(ids.workspace("coordinator"));
 const thread = sessionOf(ids.workspace("thread"));
@@ -24,6 +24,12 @@ describe("the piece", () => {
 		for (const route of routes) assert.deepEqual(appRoute.parse(appRoute.format(route)), { value: route, inner: [] });
 	});
 
+	it("keeps standalone chat explicit and leaves Coding its own start route", () => {
+		assert.deepEqual(panelPiece(CHAT, false), ["~standalone"]);
+		assert.deepEqual(panelPiece(CHAT, true), []);
+		assert.deepEqual(panelPiece({ kind: "new" }, false), ["~new"]);
+		assert.deepEqual(appRoute.parse(panelPiece({ kind: "new" }, true))?.value, { kind: "new" });
+	});
 	it("refuses what it doesn't know of its own, and hands on what a hosted view wrote", () => {
 		assert.equal(appRoute.parse(["~threads", "a"]), undefined);
 		assert.equal(appRoute.parse(["~thread"]), undefined);

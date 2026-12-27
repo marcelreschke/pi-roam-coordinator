@@ -31,10 +31,10 @@ import { HoldState } from "./hold-state.tsx";
 import { useMayMakeIn } from "./makes.ts";
 import { messages } from "./messages.ts";
 import { Overview } from "./overview.tsx";
-import { type AppRoute, appRoute, CHAT, type Route, type Shown } from "./route.ts";
+import { type AppRoute, appRoute, CHAT, panelPiece, type Route, type Shown } from "./route.ts";
 import { ClosedThread } from "./slots.ts";
 import { type ThreadActs, ThreadHead } from "./thread-head.tsx";
-import type { ThreadsHeld } from "./threads-held.ts";
+import { hasThread, type ThreadsHeld } from "./threads-held.ts";
 
 /** What the app reads of the Coordinator. */
 export const COORDINATOR_READ = ["goal", "session", "threads"] as const;
@@ -77,8 +77,7 @@ export function Panel(props: PanelProps) {
 			// A pasted subroute may name a session outside this coordinator. Only host visible children.
 			if (route.value.kind === "thread") {
 				if (props.threads.kind !== "ready") return <HoldState hold={props.threads} />;
-				if (![...props.threads.groups.values()].some((group) => group.some((row) => row.session === shown.session)))
-					return <NotAvailable />;
+				if (!hasThread(props.threads, shown.session)) return <NotAvailable />;
 			}
 			return <OpenedThread {...props} session={shown.session} />;
 		case "target":
@@ -142,18 +141,7 @@ export function PanelTabs({
 	const embedded = useContext(Embedded);
 	const starts = useMayMakeIn(workspace, SessionWorkspace);
 	const open = (route: AppRoute) =>
-		links.open(
-			{ kind: "workspace", workspace },
-			{
-				kind: "piece",
-				piece:
-					embedded && route.kind === "new"
-						? ["~startThread"]
-						: !embedded && route.kind === "chat"
-							? ["~standalone"]
-							: appRoute.format(route),
-			},
-		);
+		links.open({ kind: "workspace", workspace }, { kind: "piece", piece: panelPiece(route, embedded !== null) });
 	return (
 		<div className={styles.tabs}>
 			<Tabs.List>

@@ -64,6 +64,16 @@ const KINDS = {
 	"~settings": "settings",
 } as const;
 
+/** Links inside the app must not send its chat back to the default Coding view. */
+export const STANDALONE = appRoute.format({ kind: "standalone" });
+
+/** Coding owns ~new itself. Keep old standalone links working, including on the phone. */
+export function panelPiece(route: AppRoute, embedded: boolean): readonly string[] {
+	if (embedded && route.kind === "new") return ["~startThread"];
+	if (!embedded && route.kind === "chat") return STANDALONE;
+	return appRoute.format(route);
+}
+
 /** What a coordinated workspace shows beside its chat. */
 export type Shown =
 	| { readonly kind: "chat" }

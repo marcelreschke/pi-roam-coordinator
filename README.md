@@ -27,7 +27,8 @@ agent makes one when asked to, where it may make places.
 ## Open a coordinator
 
 Click a coordinator in Coding to see the chat and its threads alongside your projects. Choose **Open in Coordinator**
-to work without the sidebar. Existing coordinators work the same way, without changing their settings.
+to work without the sidebar. A direct link to the coordinator opens in Coding too. Choosing one from the Coordinator
+app's own list keeps you in that app. Existing coordinators need no change to their settings.
 
 - Open a thread from **Threads** to keep the coordinator beside it. Close it to return to the list. A thread opened
   from Coding's sidebar uses Coding's own session view instead.

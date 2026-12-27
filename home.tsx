@@ -23,10 +23,11 @@ import {
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useMemo } from "react";
 import styles from "./app.module.css";
-import { CoordinatedWorkspace } from "./contract.ts";
+import { CoordinatedWorkspace, CoordinatorApp } from "./contract.ts";
 import { useCoordinators, usePiToMakeIn } from "./coordinators.ts";
 import { HoldState } from "./hold-state.tsx";
 import { messages } from "./messages.ts";
+import { STANDALONE } from "./route.ts";
 import { StatusMark } from "./status-mark.tsx";
 import { useWaiting } from "./waiting.ts";
 
@@ -163,7 +164,10 @@ function PlaceRow({
 		<a
 			className={styles.row}
 			data-coordinator-place={row.workspace}
-			href={links.href({ kind: "workspace", workspace: row.workspace })}
+			href={links.href(
+				{ kind: "workspace", workspace: row.workspace },
+				{ kind: "app", app: CoordinatorApp, piece: STANDALONE },
+			)}
 		>
 			<span className={styles.words}>
 				<span className={styles.name}>{row.name}</span>

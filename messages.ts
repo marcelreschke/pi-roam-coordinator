@@ -9,7 +9,8 @@ export const messages = coordinatorPlugin.messages({
 		purpose: "Purpose",
 		repoAdd: "Add folder",
 		repoRemove: "Remove",
-		repoHint: "default follows Session defaults. Open another folder to write there in a new thread.",
+		repoOrder: "First folder is the default. Save an empty list to follow Session defaults.",
+		repoHint: "Choose a folder to start a new thread.",
 		inspect: "Check worktree",
 		dirty: "Uncommitted changes",
 		clean: "Clean",
@@ -101,8 +102,9 @@ export const messages = coordinatorPlugin.messages({
 		purpose: "Zweck",
 		repoAdd: "Ordner hinzufügen",
 		repoRemove: "Entfernen",
-		repoHint:
-			"default folgt den Sitzungsvorgaben. Öffne einen anderen Ordner, um dort in einem neuen Thread zu schreiben.",
+		repoOrder:
+			"Der erste Ordner ist die Vorgabe. Speichere eine leere Liste, um wieder die Sitzungsvorgaben zu verwenden.",
+		repoHint: "Wähle einen Ordner für den neuen Thread.",
 		inspect: "Worktree prüfen",
 		dirty: "Lokale Änderungen",
 		clean: "Keine lokalen Änderungen",

@@ -178,7 +178,9 @@ function Row({
 					{thread.target ? (
 						<span className={styles.repoLabel} title={thread.target.checkout?.folder ?? thread.target.source}>
 							{thread.target.name}
-							{thread.target.checkout ? ` · ${thread.target.checkout.branch}` : ""}
+							{thread.target.checkout || thread.target.branch
+								? ` · ${thread.target.checkout?.branch ?? thread.target.branch}`
+								: ""}
 						</span>
 					) : null}
 					{state !== undefined || thread.line !== "" ? (

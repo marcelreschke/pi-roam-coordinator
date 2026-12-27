@@ -82,14 +82,14 @@ someone the chat's session alone was shared with. Their role in the place decide
 ## Repositories and worktrees
 
 In Settings → Coordinator → Repos, add named folders and their purpose. These are visible to workspace members;
-only add trusted folders. `default` follows Session defaults. New thread keeps the usual composer for that default;
-a named folder opens an empty session there first. Pick a folder before composing. A folder need not be a git repo.
+only add trusted folders. Until configured, `default` follows Session defaults, and New thread keeps the usual composer. Once configured,
+the first folder is the default. New thread opens an empty session in the chosen folder before composing. A folder need not be a git repo.
 
 The coordinator reads `look().repos` and chooses `repo` by name, asking when unclear. It is instructed to request
 `worktree: {}` for code changes, not forced to. Optional `name` and `base` select the branch stem and starting point
 (default `HEAD`, no fetch). Worktrees go beside Pi's scratch folders. Each thread gets one target. The list shows
 its starting folder name and any branch created for it, not later manual changes. For resolved threads, Check worktree
-compares the branch with the specified base in the original folder at check time (including HEAD). A squash or rebase
+compares the branch with the specified base. HEAD means the original branch (or starting commit if detached). A squash or rebase
 can still show as unmerged. The check never removes work. A failed start attempts cleanup only before session creation.
 
 Worktree implementation and tests adapted from [PR #2](https://github.com/badlogic/pi-roam-coordinator/pull/2)
@@ -127,5 +127,5 @@ npm test
 # the app in a real browser (a Chromium at CHROMIUM_BIN), leaving screenshots in a folder:
 CHROMIUM_BIN=<chromium> COORDINATOR_SHOTS=<folder> npm run test:page
 # Also exercise an upgrade using a copy of an earlier release:
-CHROMIUM_BIN=<chromium> COORDINATOR_BEFORE=<plugin-folder> npm test
+CHROMIUM_BIN=<chromium> COORDINATOR_BEFORE=<absolute-checkout-with-dependencies> npm test
 ```

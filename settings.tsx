@@ -19,7 +19,7 @@ import {
 import { LocationPicker, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useState } from "react";
 import styles from "./app.module.css";
-import { type CoordinatorKind, GOAL_MAX, LIMIT_MAX, type Repo } from "./contract.ts";
+import { type CoordinatorKind, GOAL_MAX, LIMIT_MAX, PURPOSE_MAX, REPO_NAME_MAX, type Repo } from "./contract.ts";
 import { messages } from "./messages.ts";
 
 /** What the part reads. */
@@ -146,19 +146,7 @@ function Folders({
 	return (
 		<Stack align="stretch" gap="medium">
 			<strong>{t("repos")}</strong>
-			<RowList>
-				<ValueRow
-					label="default"
-					control={
-						<LocationPicker
-							workspace={workspace}
-							look="row"
-							takes="choice"
-							value={nearest.kind === "ready" ? (nearest.defaults?.location ?? null) : null}
-						/>
-					}
-				/>
-			</RowList>
+			<RowNote>{t("repoOrder")}</RowNote>
 			{rows.map((row, i) => (
 				<div className={styles.repoEdit} key={row.key}>
 					<Field.Root>
@@ -166,7 +154,7 @@ function Folders({
 						<TextArea
 							data-repo-name=""
 							rows={1}
-							maxLength={64}
+							maxLength={REPO_NAME_MAX}
 							value={row.name}
 							onValueChange={(name) => edit(i, { name })}
 						/>
@@ -175,7 +163,7 @@ function Folders({
 						<Field.Label>{t("purpose")}</Field.Label>
 						<TextArea
 							rows={1}
-							maxLength={200}
+							maxLength={PURPOSE_MAX}
 							value={row.purpose}
 							onValueChange={(purpose) => edit(i, { purpose })}
 						/>
@@ -194,7 +182,7 @@ function Folders({
 			<ErrorLine text={action.error} />
 			<Button
 				hierarchy="secondary"
-				disabled={rows.length >= 50}
+				disabled={nearest.kind === "loading"}
 				onClick={() => setDraft([...rows, { key: crypto.randomUUID(), name: "", purpose: "", location: null }])}
 			>
 				{t("repoAdd")}

@@ -849,12 +849,21 @@ it("labels resolved worktrees and starts a manual thread in a named folder", BRO
 		`Array.from(document.querySelectorAll('[data-coordinator-settings-screen] a,[data-coordinator-settings-screen] button')).find(e=>e.textContent.trim()==='Coordinator').click()`,
 	);
 	await b.wait(shown("[data-repo-name]"));
+	await b.settled("[data-coordinator-settings-screen]");
 	await shot(b, "repos-settings");
+	await b.evaluate(
+		`(()=>{const field=document.querySelector('textarea[data-repo-name], [data-repo-name] textarea');field.focus();field.select();document.execCommand('insertText',false,'Web')})()`,
+	);
+	await b.wait(shown("[data-save-repos]"));
+	await b.evaluate(`document.querySelector('[data-save-repos]').click()`);
+	await b.wait(`!document.querySelector('[data-save-repos]')`);
 	await b.back();
 	await b.wait(shown("[data-things-workspace-settings]"));
 	await b.back();
 	await b.click("[data-coordinator-new]");
 	await b.wait(shown('[data-open-repo="Notes"]'));
+	assert.match(await b.text("[data-coordinator-screen]"), /Web/);
+	await shot(b, "repos-new");
 	await b.click('[data-open-repo="Notes"]');
 	await b.wait(shown("[data-coordinator-thread] [data-composer]"));
 	const sessions = await sessionsIn(world, world.owner, tea.place, (n) => n.length === 3, "manual thread");

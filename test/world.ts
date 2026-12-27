@@ -3,7 +3,7 @@
 
 import { cp, mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	type AnyKind,
@@ -58,7 +58,7 @@ import { coordinatorPlugin } from "../plugin.ts";
 // Source-switch tests hold the same contract as the page served at each step.
 let active = CoordinatorKind;
 export async function readRelease(folder?: string) {
-	active = folder ? (await import(join(folder, "contract.ts"))).CoordinatorKind : CoordinatorKind;
+	active = folder ? (await import(resolve(folder, "contract.ts"))).CoordinatorKind : CoordinatorKind;
 }
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 

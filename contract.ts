@@ -65,15 +65,19 @@ export const Line = str({ max: LINE_MAX });
 
 const Text = str({ min: 1, max: TEXT_MAX });
 
-/**
- * What the Coordinator keeps of a thread beyond its session: the line it shows (where it stands, in a sentence; `""`
- * none yet), whether it is resolved, and whether it waits for a person's answer.
- */
+/** A worktree made for a thread: its top folder, its own new branch and what that started from, as it was asked. */
+export const Worktree = obj({ folder: FolderPath, branch: str(), base: str() });
+
+/** A worktree made for a thread (see `Worktree`). */
+export type Worktree = Static<typeof Worktree>;
+
+/** A snapshot of the folder and branch selected at thread creation. */
 export const Target = obj({
 	name: str(),
 	machine: MachineId,
 	source: FolderPath,
-	checkout: opt(obj({ folder: FolderPath, branch: str(), base: str() })),
+	branch: opt(str()),
+	checkout: opt(Worktree),
 });
 export type Target = Static<typeof Target>;
 export const ThreadNote = obj({
@@ -102,16 +106,17 @@ export const ThreadLook = obj({
 /** A thread as the coordinator's agent sees it (see `ThreadLook`). */
 export type ThreadLook = Static<typeof ThreadLook>;
 
-/** The threads as the coordinator's agent looks at them: how many may work at once, how many do, and each. */
-export const RepoName = str({ min: 1, max: 64, pattern: "^[^\\r\\n]+$" });
+export const REPO_NAME_MAX = 64;
+export const PURPOSE_MAX = 200;
+export const RepoName = str({ min: 1, max: REPO_NAME_MAX, pattern: "^[^\\r\\n]+$" });
 export const Repo = obj({
 	name: RepoName,
-	purpose: str({ max: 200, pattern: "^[^\\r\\n]*$" }),
+	purpose: str({ max: PURPOSE_MAX, pattern: "^[^\\r\\n]*$" }),
 	machine: MachineId,
 	folder: FolderPath,
 });
 export type Repo = Static<typeof Repo>;
-export const Repos = arr(Repo, { max: 50 });
+export const Repos = arr(Repo);
 export const Threads = obj({
 	repos: arr(union([Repo, obj({ name: lit("default"), purpose: str() })])),
 	limit: int(),
@@ -142,12 +147,6 @@ export const WorktreeAsk = obj({ name: opt(str({ min: 1, max: 200 })), base: opt
 
 /** A worktree asked for a new thread (see `WorktreeAsk`). */
 export type WorktreeAsk = Static<typeof WorktreeAsk>;
-
-/** A worktree made for a thread: its top folder, its own new branch and what that started from, as it was asked. */
-export const Worktree = obj({ folder: FolderPath, branch: str(), base: str() });
-
-/** A worktree made for a thread (see `Worktree`). */
-export type Worktree = Static<typeof Worktree>;
 
 /**
  * What a new thread is started with: its name, what to do, the person's own words, when asked for its model, and
@@ -200,7 +199,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 		setRepos: method(obj({ repos: Repos }), nul()),
 		setGoal: method(obj({ goal: Goal }), nul()),
 		setLimit: method(obj({ limit: int({ min: 1, max: LIMIT_MAX }) }), nul()),
-		/** Marks a thread resolved, or opens it again. */
+		/** Creates a session as the person in the named repo. */
 		openRepo: method(obj({ repo: RepoName }), obj({ thread: SessionId })),
 		inspect: method(obj({ thread: SessionId }), obj({ dirty: bool(), unmerged: bool() })),
 		setResolved: method(obj({ thread: SessionId, resolved: bool() }), nul()),
@@ -231,7 +230,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 		},
 		mark: {
 			label: messages.message("tickMark"),
-			gives: ["read", "setResolved", "inspect", "openRepo"],
+			gives: ["read", "setResolved", "inspect"],
 			atLeast: participant,
 		},
 		coordinate: {
@@ -248,7 +247,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 		},
 		configure: {
 			label: messages.message("tickConfigure"),
-			gives: ["mark", "setGoal", "setLimit", "setRepos"],
+			gives: ["mark", "setGoal", "setLimit", "setRepos", "openRepo"],
 			atLeast: { people: editor, agents: admin },
 		},
 	},

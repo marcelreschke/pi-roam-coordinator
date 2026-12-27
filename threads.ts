@@ -25,18 +25,20 @@ import type { MachineKeep } from "@earendil-works/pi-roam/v1/server/environments
 import { checkMachine, machineAnswer, placedLocation } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionControl, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import type { CoordinatorId, Started, ThreadLook, WorktreeAsk } from "./contract.ts";
+import type { CoordinatorId, Started, Target, ThreadLook, WorktreeAsk } from "./contract.ts";
 import { MAKER } from "./maker.ts";
 import { ThreadMessages } from "./own.ts";
 
 import { isHome, type Known, type Own, ownOf, placed, rowsOf, sessionsAt, standing } from "./standing.ts";
+import { NOTES_MAX, targetsOf } from "./store.ts";
 import { BEFORE_ALL, briefText, lineOf } from "./words.ts";
-import { inspectWorktree, type MadeWorktree, makeWorktree } from "./worktree.ts";
+import { branchAt, inspectWorktree, type MadeWorktree, makeWorktree } from "./worktree.ts";
 
 /** What acting for a Coordinator needs: it, the server's host, who calls and how machines are reached. */
 export type Acting = Known & {
 	readonly host: () => Pick<Host<PiRoamPrincipal>, "root">;
 	readonly caller: Caller;
+	readonly heldAt: import("@earendil-works/pi-roam/v1").WorkspaceId;
 	readonly keep: () => MachineKeep;
 };
 
@@ -80,13 +82,15 @@ function inTurn<T>(
 }
 
 async function choices({ store, coordinator }: Acting, own: Own, root: Ctx<PiRoamPrincipal>) {
+	const saved = (await store.directories.one.page({ coordinator }, 1, root)).items[0]?.repos;
+	if (saved?.length) return saved;
 	const { location } = await nearestDefaults(own.place, root);
 	const first = {
 		name: "default" as const,
 		purpose: "Session defaults",
 		...(location?.kind === "folder" ? location.location : {}),
 	};
-	return [first, ...((await store.directories.one.page({ coordinator }, 1, root)).items[0]?.repos ?? [])];
+	return [first];
 }
 /** What a thread is started with (see `Brief`). */
 type StartArgs = {
@@ -107,7 +111,7 @@ export function start(acting: Acting, args: StartArgs, ctx: Ctx<PiRoamPrincipal>
 	return acting.host().root(async (root) => {
 		const own = await ownAsCoordinator(acting, root);
 		const repos = await choices(acting, own, root);
-		const repo = repos.find((r) => r.name === (args.repo ?? "default"));
+		const repo = args.repo === undefined ? repos[0] : repos.find((r) => r.name === args.repo);
 		if (!repo) throw invalid("args", `Unknown repo; choose ${repos.map((r) => r.name).join(", ")}`);
 		let target: MadeWorktree["location"] | undefined;
 		if (repo.machine && repo.folder) {
@@ -124,7 +128,15 @@ export function start(acting: Acting, args: StartArgs, ctx: Ctx<PiRoamPrincipal>
 			const own = await turns.in(givingTo(coordinator), () => ownWithRoom(acting, root));
 			made = await makeWorktree(acting, own, args.title, args.worktree, target, root);
 		}
-		return turns.in(givingTo(coordinator), () => begin(acting, args, made, target, root));
+		const placement = target
+			? {
+					name: repo.name,
+					source: target.folder,
+					machine: target.machine,
+					...(made ? { checkout: made.worktree } : await branchAt(acting, own, target, root)),
+				}
+			: undefined;
+		return turns.in(givingTo(coordinator), () => begin(acting, args, { target: placement, made }, root));
 	}, ctx);
 }
 
@@ -132,8 +144,7 @@ export function start(acting: Acting, args: StartArgs, ctx: Ctx<PiRoamPrincipal>
 async function begin(
 	acting: Acting,
 	args: StartArgs,
-	made: MadeWorktree | undefined,
-	target: MadeWorktree["location"] | undefined,
+	{ target, made }: { target: Target | undefined; made: MadeWorktree | undefined },
 	root: Ctx<PiRoamPrincipal>,
 ): Promise<Started> {
 	const { store, coordinator } = acting;
@@ -141,21 +152,17 @@ async function begin(
 	let thread: SessionId;
 	try {
 		own = await ownWithRoom(acting, root);
-		thread = await makeThread(own, args, made, target, root);
+		thread = await makeThread(
+			own,
+			args,
+			made?.location ?? (target ? { machine: target.machine, folder: target.source } : undefined),
+			root,
+		);
 	} catch (error) {
 		await made?.undo();
 		throw error;
 	}
-	const assigned = target
-		? {
-				target: {
-					name: args.repo ?? "default",
-					machine: target.machine,
-					source: target.folder,
-					...(made ? { checkout: made.worktree } : {}),
-				},
-			}
-		: {};
+	const assigned = target ? { target } : {};
 	const row = { ...assigned, started: true, givenAt: epochNow(), line: lineOf(args.brief), touchedAt: BEFORE_ALL };
 	await store.setThread({ coordinator, session: thread, ...row }, root);
 	try {
@@ -175,7 +182,6 @@ async function begin(
 async function makeThread(
 	own: Own,
 	{ title, model }: StartArgs,
-	made: MadeWorktree | undefined,
 	target: MadeWorktree["location"] | undefined,
 	root: Ctx<PiRoamPrincipal>,
 ): Promise<SessionId> {
@@ -183,7 +189,7 @@ async function makeThread(
 		// Whatever the defaults say: everyone in the workspace sees what the coordinator starts.
 		shared: true,
 		...(model === undefined ? {} : { model }),
-		...(target === undefined ? {} : { location: { kind: "folder", location: made?.location ?? target } as const }),
+		...(target === undefined ? {} : { location: { kind: "folder", location: target } as const }),
 	};
 	const make = { workspace: own.place, name: title, input, by: MAKER };
 	return sessionOf((await makeWorkspace(await root.get(Things, {}), SessionWorkspace, make, root)).workspace);
@@ -283,16 +289,14 @@ export function look(acting: Acting, ctx: Ctx<PiRoamPrincipal>) {
 		acting,
 		async (own, root) => {
 			const { threads, rows, working } = await standing(acting, own, root);
-			const targets = new Map(
-				(await acting.store.assignments.all.page({ coordinator: acting.coordinator }, 5000, root)).items.map(
-					(r) => [r.session, r.target],
-				),
+			const targetFor = targetsOf(
+				(await acting.store.assignments.all.page({ coordinator: acting.coordinator }, NOTES_MAX, root)).items,
 			);
 			const looks = threads
 				.map(({ session, name, summary, touchedAt }): ThreadLook => {
 					const row = rows.get(session);
 					return {
-						...(targets.has(session) ? { target: targets.get(session)! } : {}),
+						...targetFor(session),
 						thread: session,
 						name,
 						state: working.has(session) ? "working" : row?.asking === true ? "asking" : stateOf(summary),
@@ -315,12 +319,14 @@ export function openRepo(acting: Acting, name: string, ctx: Ctx<PiRoamPrincipal>
 	if (caller.kind !== "person") throw forbidden("Only people open an empty thread");
 	return acting.host().root(async (root) => {
 		const own = await ownOf(acting, root);
+		if (own.place !== acting.heldAt) throw forbidden("Open from the coordinator workspace");
 		const repo = (await store.directories.one.page({ coordinator }, 1, root)).items[0]?.repos.find(
 			(r) => r.name === name,
 		);
 		if (!repo) throw invalid("args", "Unknown repo");
 		const { machine, folder } = repo;
 		const things = await root.get(Things, {});
+		const label = await branchAt(acting, own, { machine, folder }, root);
 		const { workspace } = await makeWorkspace(
 			things,
 			SessionWorkspace,
@@ -333,14 +339,18 @@ export function openRepo(acting: Acting, name: string, ctx: Ctx<PiRoamPrincipal>
 			root,
 		);
 		const thread = sessionOf(workspace);
-		await store.setThread({ coordinator, session: thread, target: { name, machine, source: folder } }, root);
+		await store.setThread(
+			{ coordinator, session: thread, target: { name, machine, source: folder, ...label } },
+			root,
+		);
 		return { thread };
 	}, ctx);
 }
 export function inspect(acting: Acting, thread: SessionId, ctx: Ctx<PiRoamPrincipal>) {
 	return acting.host().root(async (root) => {
 		const own = await ownOf(acting, root);
-		if (acting.caller.kind !== "person") throw forbidden("Only people inspect worktrees");
+		if (acting.heldAt !== own.place || acting.caller.kind !== "person")
+			throw forbidden("Only people inspect worktrees");
 		await threadAt(own, thread, root);
 		const key = { coordinator: acting.coordinator, session: thread };
 		const target = (await acting.store.assignments.one.page(key, 1, root)).items[0]?.target;

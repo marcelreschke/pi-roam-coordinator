@@ -80,11 +80,17 @@ export function Panel(props: PanelProps) {
 			return (
 				<Opened name={t("newThread")} to={THREADS} workspace={workspace}>
 					<div className={styles.start}>
-						<RepoStarts held={props.held} open={(session) => links.replace(...threadLink(embedded, session))} />
-						<StartComposer
-							onStarted={(session) => links.replace(...threadLink(embedded, session))}
-							place={workspace}
-						/>
+						{props.held.data.repos.length && props.held.can.configure ? (
+							<RepoStarts
+								held={props.held}
+								open={(session) => links.replace(...threadLink(embedded, session))}
+							/>
+						) : (
+							<StartComposer
+								onStarted={(session) => links.replace(...threadLink(embedded, session))}
+								place={workspace}
+							/>
+						)}
 					</div>
 				</Opened>
 			);
@@ -254,20 +260,20 @@ function OpenedThread({ workspace, held, session }: PanelProps & { readonly sess
 function RepoStarts({ held, open }: { held: CoordinatorHeld; open: (session: SessionId) => void }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
-	const mark = held.can.mark;
-	if (!mark || !held.data.repos.length) return null;
+	const configure = held.can.configure;
+	if (!configure || !held.data.repos.length) return null;
 	return (
 		<div className={styles.repoStarts}>
 			<span>{t("repoHint")}</span>
-			{held.data.repos.map((r) => (
+			{held.data.repos.map((r, index) => (
 				<Button
 					key={r.name}
 					data-open-repo={r.name}
-					hierarchy="secondary"
+					hierarchy={index === 0 ? "primary" : "secondary"}
 					title={`${r.purpose} · ${r.folder}`}
 					disabled={action.pending}
 					onClick={async () => {
-						const result = await action.run((ctx) => mark.openRepo({ repo: r.name }, ctx));
+						const result = await action.run((ctx) => configure.openRepo({ repo: r.name }, ctx));
 						if (result.kind === "done") open(result.value.thread);
 					}}
 				>

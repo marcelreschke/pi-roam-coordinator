@@ -116,6 +116,14 @@ const THREAD_CHANGES = {
 const One = obj({ coordinator: CoordinatorId });
 const OfThread = { coordinator: CoordinatorId, session: SessionId };
 
+export const NOTES_MAX = 5_000;
+export function targetsOf(rows: readonly { session: SessionId; target: Target }[]) {
+	const byId = new Map(rows.map((row) => [row.session, row.target]));
+	return (session: SessionId) => {
+		const target = byId.get(session);
+		return target ? { target } : {};
+	};
+}
 const Assignment = obj({ ...OfThread, target: Target });
 const Assignments = coordinatorPlugin.table("assignments", {
 	version: 1,

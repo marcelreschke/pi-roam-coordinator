@@ -46,7 +46,7 @@ import { keepOwnSession, ownSessionRemoved } from "./own-session.ts";
 import { coordinatorPlugin } from "./plugin.ts";
 import { deliver, ended, serveReports } from "./reports.ts";
 import type { Known } from "./standing.ts";
-import { CoordinatorStore, serveStore } from "./store.ts";
+import { CoordinatorStore, NOTES_MAX, serveStore, targetsOf } from "./store.ts";
 import { answers, inspect, look, note, openRepo, read, resolve, start, stop, tell } from "./threads.ts";
 import { Turns } from "./turns.ts";
 
@@ -56,9 +56,6 @@ const CoordinatorSwitches = coordinatorPlugin.thingValue(
 	"switches",
 	switchesValue(COORDINATOR_SWITCHES),
 );
-
-/** The most threads a list shows notes on: its live ones, the newest. */
-const NOTES_MAX = 5_000;
 
 export default defineFacet((host, self) => {
 	const turns = new Turns();
@@ -114,7 +111,7 @@ export default defineFacet((host, self) => {
 			const known: Known = { store, coordinator, turns };
 			const host = () => runtime.value.host;
 			const machines = self.registry(MachineConnections);
-			const acting = { ...known, host, caller, keep: () => machines.value };
+			const acting = { ...known, host, caller, heldAt: workspace, keep: () => machines.value };
 			const readRow = () => {
 				const row = self.liveQuery(store.coordinators.one, { coordinator }, { first: 1 });
 				if (caller.kind !== "person") return self.derive([row], ([{ rows }]) => rows[0] ?? null);
@@ -137,11 +134,14 @@ export default defineFacet((host, self) => {
 				repos: () =>
 					self.derive(
 						[theRow(), self.liveQuery(store.directories.one, { coordinator }, { first: 1 })],
-						([own, { rows }]) => (own === null ? [] : (rows[0]?.repos ?? [])),
+						([own, { rows }]) => (own === null || caller.kind !== "person" ? [] : (rows[0]?.repos ?? [])),
 					),
 				setRepos: ({ repos }, ctx) =>
 					host().root(async (root) => {
-						const names = new Set(["default"]);
+						const own = (await store.coordinators.one.page({ coordinator }, 1, root)).items[0];
+						if (own?.place !== workspace || caller.kind !== "person")
+							throw forbidden("Edit repos in Coordinator settings");
+						const names = new Set<string>();
 						const placed = [];
 						for (const repo of repos) {
 							const key = repo.name.trim().toLowerCase();
@@ -173,14 +173,14 @@ export default defineFacet((host, self) => {
 					const list = self.list("threads", [[store.threads.here, { coordinator }]], { first: NOTES_MAX });
 					const assignments = self.liveQuery(store.assignments.all, { coordinator }, { first: NOTES_MAX });
 					return self.derive([list.value, seen, assignments], ([{ rows, moreAfter }, sessions, assigned]) => {
-						const targets = new Map(assigned.rows.map((r) => [r.session, r.target]));
+						const targetFor = targetsOf(assigned.rows);
 						const visible = new Set(sessions.split(" "));
 						return {
 							rows: rows
 								.filter(({ session }) => visible.has(session))
 								.map(
 									({ session, line, resolved, asking }): ThreadNote => ({
-										...(targets.has(session) ? { target: targets.get(session)! } : {}),
+										...targetFor(session),
 										session,
 										line,
 										resolved,

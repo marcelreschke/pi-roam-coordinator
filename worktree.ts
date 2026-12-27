@@ -72,10 +72,14 @@ export async function makeWorktree(
 	const host = await reachMachine(things, keep(), own.place, machine, root);
 	if (host === undefined) throw refused("the threads' machine can't be reached");
 	const repository = await repositoryAt(host, folder, root);
-	const base = ask.base ?? "HEAD";
-	const commit = await commitOf(repository, base, root);
-	const worktreeFolder = "";
-	const parent = worktreesFolder(host, repository, worktreeFolder);
+	// Pin HEAD to the branch used for this start. A detached HEAD is pinned to its commit instead.
+	const requested = ask.base ?? "HEAD";
+	const head =
+		requested === "HEAD" ? await git(host, repository.top, ["symbolic-ref", "--quiet", "HEAD"], root) : undefined;
+	const ref = head?.exitCode === 0 ? head.stdout.trim() : requested;
+	const commit = await commitOf(repository, ref, root);
+	const base = ref === "HEAD" ? commit : ref;
+	const parent = worktreesFolder(host.uploads, repository.name);
 	const { branch, path } = await claimBranch(repository, parent, nameOf(ask.name ?? title), commit, root);
 	const undo = async () => {
 		// Under a context of its own, the machine reached anew: the caller's may have ended, or the connection.
@@ -83,7 +87,7 @@ export async function makeWorktree(
 			await server().root(async (ctx) => {
 				const again = await reachMachine(await ctx.get(Things, {}), keep(), own.place, machine, ctx);
 				if (again === undefined) throw new Error("the machine can't be reached");
-				await remove({ ...repository, host: again }, path, branch, ctx);
+				await remove({ ...repository, host: again }, path, branch, commit, ctx);
 			}, BACKGROUND_CONTEXT);
 		} catch (error) {
 			reportError(`coordinator: removing worktree ${path} and its branch ${branch}`, error);
@@ -156,21 +160,9 @@ async function commitOf({ host, top }: Repository, base: string, context: Contex
 	return found.stdout.trim();
 }
 
-/**
- * The folder a repository's worktrees go in: one of its name in `setting`, as its people typed that (`~` the machine's
- * home, a relative one from `top`), or, when empty, in `worktrees` beside the machine's scratch folders.
- */
-export function worktreesFolder(
-	{ home, uploads }: Pick<MachineHost, "home" | "uploads">,
-	{ name, top }: Pick<Repository, "name" | "top">,
-	setting: string,
-): string {
-	// Each of these is a full path, so the joins have one to start from.
-	let folder: string;
-	if (setting === "") folder = appendedPath(uploads, "../worktrees")!;
-	else if (/^~(?:[\\/]|$)/.test(setting)) folder = appendedPath(home, setting.slice(1))!;
-	else folder = resolvedPath(top, setting)!;
-	return appendedPath(folder, name)!;
+/** One folder per repository name, beside this machine's scratch folders. */
+export function worktreesFolder(uploads: string, name: string) {
+	return appendedPath(appendedPath(uploads, "../worktrees")!, name)!;
 }
 
 /** `text` as a branch and a folder may both be named: small Latin letters and digits, joined by `-`. */
@@ -214,14 +206,41 @@ async function freeName(repository: Repository, parent: string, name: string, co
 	}
 }
 
-/** Removes the worktree at `path`, whole or half made, and `branch`; rejects when the branch is left. */
-async function remove({ host, top }: Repository, path: string, branch: string, context: Context) {
-	const run = (...args: readonly string[]) => git(host, top, args, context);
-	// Forced twice: git locks a worktree while it is made. Fails where none was made, or the folder is another's.
-	const removed = await run("worktree", "remove", "--force", "--force", "--", path);
-	// Refused while a worktree still has the branch, so a worktree that stayed is told of here.
-	const deleted = await run("branch", "-D", "--", branch);
-	if (deleted.exitCode !== 0) throw new Error(`${removed.stderr}${deleted.stderr}`);
+/** A path alone is no proof of ownership: another checkout may have won the race to it. */
+async function remove(repo: Repository, path: string, branch: string, commit: string, context: Context) {
+	const ref = `refs/heads/${branch}`;
+	const list = await must(repo, ["worktree", "list", "--porcelain", "-z"], context);
+	const ours = list.split("\0\0").some((entry) => {
+		const fields = entry.split("\0");
+		return fields[0] === `worktree ${path}` && fields.includes(`branch ${ref}`) && fields.includes(`HEAD ${commit}`);
+	});
+	// Git locks a worktree during checkout. Refuse to touch a different branch or new commits.
+	if (ours) await must(repo, ["worktree", "remove", "--force", "--force", "--", path], context);
+	if ((await commitOf(repo, ref, context)) === commit) await must(repo, ["branch", "-D", "--", branch], context);
+}
+
+/** A shared folder need not be a git repository. A branch label is best effort. */
+export async function branchAt(
+	{ keep, caller }: Acting,
+	own: Own,
+	{ machine, folder }: MadeWorktree["location"],
+	root: Ctx<PiRoamPrincipal>,
+) {
+	const things = await root.get(Things, {});
+	checkMachine(
+		machine,
+		caller,
+		await machineAnswer(things, caller.kind === "person" ? own.place : own.session, machine, caller, root),
+	);
+	const host = await reachMachine(things, keep(), own.place, machine, root);
+	if (!host) return {};
+	try {
+		const result = await git(host, folder, ["symbolic-ref", "--quiet", "--short", "HEAD"], root);
+		return result.exitCode === 0 ? { branch: result.stdout.trim() } : {};
+	} catch {
+		root.abortSignal?.throwIfAborted();
+		return {};
+	}
 }
 
 /** What `git <args>` writes in the repository's top folder; refused in git's own words unless it exits 0. */

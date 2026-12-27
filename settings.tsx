@@ -22,14 +22,16 @@ import {
 	TextRow,
 	type ThingSettingsProps,
 	useAction,
+	useMe,
 	useMessages,
 	usePopup,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { LocationPicker, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import styles from "./app.module.css";
 import {
+	type Checkout,
 	type CoordinatorKind,
 	type Entry,
 	GOAL_MAX,
@@ -39,7 +41,7 @@ import {
 	uniqueEntry,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { RepoSearch, suggestedName } from "./repo-search.tsx";
+import { CheckoutList, RepoSearch, suggestedName } from "./repo-search.tsx";
 
 /** What the part reads. */
 export const SETTINGS_READ = ["goal", "limit", "entries"] as const;
@@ -149,6 +151,8 @@ type Draft = {
 	remove: boolean;
 	search: boolean;
 	branch: string;
+	switching: boolean;
+	checkout?: Checkout | undefined;
 };
 function Folders({
 	nearest,
@@ -163,6 +167,7 @@ function Folders({
 }) {
 	const { t } = useMessages(messages);
 	const [draft, setDraft] = useState<Draft>();
+	const [hint, setHint] = useState<{ folder: string; branch: string }>();
 	const reorder = useAction(configure);
 	const section = useRef<HTMLElement>(null);
 	const restore = useRef<number | null>(null);
@@ -179,8 +184,9 @@ function Folders({
 		(!repos.length && inherited
 			? [{ ...inherited, name: suggestedName(inherited.folder), purpose: "" }]
 			: [...repos]);
-	function edit(index: number, mode: "edit" | "remove" | "search" = "edit") {
+	function edit(index: number, mode: "edit" | "remove" | "search" | "switch" = "edit") {
 		const row = rows[index];
+		setHint(undefined);
 		setDraft({
 			index,
 			expected: [...repos],
@@ -189,6 +195,7 @@ function Folders({
 			purpose: row?.purpose ?? "",
 			location: row?.folder ? { machine: row.machine, folder: row.folder } : null,
 			first: index === 0,
+			switching: mode === "switch",
 			remove: mode === "remove",
 			search: mode === "search",
 			branch: row?.branch ?? "",
@@ -202,6 +209,7 @@ function Folders({
 				configure={configure}
 				draft={draft}
 				update={setDraft}
+				suggest={setHint}
 				close={(index = draft.index) => {
 					restore.current = index;
 					setDraft(undefined);
@@ -232,12 +240,10 @@ function Folders({
 								{i === 0 ? <span className={styles.repoDefault}>{t("repoDefault")}</span> : null}
 								{repo.purpose ? <span>{repo.purpose}</span> : null}
 							</span>
-							{repo.github || (repo.branch && repo.branch !== repo.main) ? (
+							{repo.github || repo.branch ? (
 								<span className={styles.repoPath}>
 									{repo.github}
-									{repo.branch && repo.branch !== repo.main
-										? `${repo.github ? " · " : ""}${repo.branch}`
-										: null}
+									{repo.branch ? `${repo.github ? " · " : ""}${repo.branch}` : null}
 									{!repo.folder ? ` · ${t("repoOnline")}` : null}
 								</span>
 							) : null}
@@ -265,6 +271,17 @@ function Folders({
 						>
 							{details}
 						</button>
+						{repo.folder && hint?.folder === repo.folder ? (
+							<button
+								type="button"
+								className={styles.repoHint}
+								data-newer=""
+								disabled={!!draft || reorder.pending}
+								onClick={() => edit(i, "switch")}
+							>
+								{t("repoNewer", hint.branch)} ↗
+							</button>
+						) : null}
 						<RepoMenu
 							entry={repo}
 							disabled={!!draft || reorder.pending}
@@ -313,6 +330,7 @@ function Folders({
 	);
 }
 function RepoEditor({
+	suggest,
 	draft,
 	update,
 	close,
@@ -321,6 +339,7 @@ function RepoEditor({
 }: {
 	draft: Draft;
 	update: (d: Draft) => void;
+	suggest: (hint: { folder: string; branch: string }) => void;
 	close: (index?: number) => void;
 	workspace: WorkspaceId;
 	configure: Configure;
@@ -332,7 +351,7 @@ function RepoEditor({
 		if (!action.pending) update({ ...draft, ...patch });
 	}
 	const prior = rows[index];
-	async function save(chosen?: Entry) {
+	async function save(chosen?: Entry, newer?: string) {
 		const entries = rows.filter((_, i) => i !== index);
 		if (!remove) {
 			let next: Entry;
@@ -341,7 +360,11 @@ function RepoEditor({
 				if (!prior || !name.trim()) return;
 				const changed = location && (location.machine !== prior.machine || location.folder !== prior.folder);
 				next = {
-					...(changed ? location : prior),
+					...(changed
+						? draft.checkout
+							? { ...prior, ...location, github: draft.checkout.github, main: draft.checkout.main }
+							: location
+						: prior),
 					name: name.trim(),
 					purpose: purpose.trim(),
 					branch: draft.branch.trim() || undefined,
@@ -350,7 +373,10 @@ function RepoEditor({
 			entries.splice(first ? 0 : index, 0, next);
 		}
 		const result = await action.run((ctx) => configure.saveEntries({ entries, expected }, ctx));
-		if (result.kind === "done") close(!remove && first ? 0 : index);
+		if (result.kind === "done") {
+			if (newer && chosen?.folder) suggest({ folder: chosen.folder, branch: newer });
+			close(!remove && first ? 0 : index);
+		}
 	}
 	if (draft.search)
 		return (
@@ -361,7 +387,7 @@ function RepoEditor({
 					existing={prior}
 					rows={rows}
 					pending={action.pending}
-					choose={(entry) => void save(entry)}
+					choose={(entry, newer) => void save(entry, newer)}
 					cancel={() => close()}
 				/>
 				<ErrorLine text={action.error} />
@@ -374,7 +400,13 @@ function RepoEditor({
 					{rows[index]?.name} · {t("repoConfirm")}
 				</strong>
 			) : (
-				<RepoFields workspace={workspace} draft={draft} change={change} pending={action.pending} />
+				<RepoFields
+					configure={configure}
+					workspace={workspace}
+					draft={draft}
+					change={change}
+					pending={action.pending}
+				/>
 			)}
 			<ErrorLine text={action.error} />
 			<div className={styles.repoActions}>
@@ -413,18 +445,36 @@ function RepoEditor({
 }
 
 function RepoFields({
+	configure,
 	draft,
 	change,
 	workspace,
 	pending,
 }: {
 	draft: Draft;
+	configure: Configure;
 	change: (patch: Partial<Draft>) => void;
 	workspace: WorkspaceId;
 	pending: boolean;
 }) {
 	const { t } = useMessages(messages);
 	const { index, name, purpose, location, first } = draft;
+	const prior = draft.rows[index];
+	const me = useMe();
+	const owner = me?.kind === "person" && me.owner;
+	const { run } = useAction(configure);
+	const [copies, setCopies] = useState<Checkout[]>([]);
+	useEffect(() => {
+		const folder = prior?.folder;
+		if (!owner || !folder) return;
+		let active = true;
+		void run((ctx) => configure.checkouts({ folder, machine: prior.machine }, ctx)).then((result) => {
+			if (active && result.kind === "done") setCopies(result.value);
+		});
+		return () => {
+			active = false;
+		};
+	}, [prior, configure, run, owner]);
 	return (
 		<>
 			<div className={styles.repoFields}>
@@ -473,7 +523,11 @@ function RepoFields({
 								empty={messages.message("repoChoose")}
 								look="row"
 								value={location}
-								onChange={pending ? undefined : (location) => change({ location, branch: "" })}
+								onChange={
+									pending
+										? undefined
+										: (location) => change({ location, branch: "", checkout: undefined, switching: false })
+								}
 							/>
 						}
 					/>
@@ -488,6 +542,37 @@ function RepoFields({
 					/>
 				) : null}
 			</RowList>
+			{location &&
+			copies.length > 1 &&
+			copies.some((c) => c.folder === location.folder) &&
+			prior?.machine === location.machine ? (
+				<>
+					<Button
+						hierarchy="tertiary"
+						data-switch-checkout=""
+						disabled={pending}
+						onClick={() => change({ switching: !draft.switching })}
+					>
+						{t("repoSwitch")}
+					</Button>
+					{draft.switching ? (
+						<CheckoutList
+							busy={pending}
+							workspace={workspace}
+							machine={location.machine}
+							copies={copies}
+							select={(checkout) =>
+								change({
+									checkout,
+									location: { machine: location.machine, folder: checkout.folder },
+									branch: checkout.branch ?? "",
+									switching: false,
+								})
+							}
+						/>
+					) : null}
+				</>
+			) : null}
 		</>
 	);
 }

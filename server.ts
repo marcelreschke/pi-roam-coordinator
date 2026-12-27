@@ -43,7 +43,7 @@ import {
 	type SessionDefaults,
 	SessionDefaultsKind,
 } from "@earendil-works/pi-roam/v1/sessions";
-import { catalog, cloneRepo } from "./catalog.ts";
+import { catalog, cloneRepo, savedCheckouts } from "./catalog.ts";
 import {
 	COORDINATOR_SWITCHES,
 	CoordinatedWorkspace,
@@ -220,6 +220,12 @@ export default defineFacet((host, self) => {
 								? []
 								: effectiveEntries(dirs.rows[0]?.repos ?? [], library.rows[0]?.entries),
 					),
+				checkouts: ({ folder, machine }, ctx) =>
+					host().root(async (root) => {
+						const deviceInfo = await device(root);
+						if (deviceInfo.machine !== machine || !deviceInfo.roots.includes(folder)) return [];
+						return savedCheckouts(deviceInfo.local, folder, root);
+					}, ctx),
 				catalog: (_, ctx) =>
 					host().root(async (root) => {
 						const { local, machine, roots } = await device(root);

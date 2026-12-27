@@ -17,7 +17,7 @@ async function run(host: MachineHost, cwd: string, command: string[], ctx: Conte
 		command,
 		{
 			cwd,
-			env: { GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
+			env: { GIT_NO_LAZY_FETCH: "1", GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
 			timeout: command[1] === "repo" ? 300 : 30,
 			onOutput: (text, _, { stream }) => {
 				if (stream === "stdout") stdout += text;
@@ -84,6 +84,64 @@ async function checkouts(host: MachineHost, path: string, directory: (path: stri
 		result.push({ folder, group, branch, github, main });
 	}
 	return result;
+}
+
+// Use only locally available refs. Missing tracking information is not proof of a clean default.
+async function facts(host: MachineHost, copies: Checkout[], ctx: Context) {
+	const primary = copies.find((c) => c.folder === c.group);
+	const cwd = primary?.folder ?? copies[0]?.folder;
+	if (!cwd) return;
+	async function git(...args: string[]) {
+		const result = await run(host, cwd!, ["git", ...args], ctx);
+		return typeof result === "string" ? "" : result.stdout.trim();
+	}
+	const main = copies[0]?.main;
+	const base = main ? `refs/heads/${main}` : undefined;
+	const remote = main ? `refs/remotes/origin/${main}` : undefined;
+	const ids = new Map<string, string>();
+	for (const row of (
+		await git(
+			"for-each-ref",
+			"--format=%(refname) %(objectname) %(committerdate:unix)",
+			"refs/heads",
+			...(remote ? [remote] : []),
+		)
+	).split("\n")) {
+		const [ref, id, date] = row.split(" ");
+		if (!ref || !id) continue;
+		ids.set(ref, id);
+		const copy = copies.find((c) => c.branch && `refs/heads/${c.branch}` === ref);
+		if (copy && date) copy.timestamp = Number(date);
+	}
+	const target = (base && ids.get(base)) || (remote && ids.get(remote));
+	for (const copy of copies) {
+		let tip = copy.branch ? ids.get(`refs/heads/${copy.branch}`) : undefined;
+		if (!copy.branch) {
+			const [hash, date] = (await git("-C", copy.folder, "log", "-1", "--format=%H %ct")).split(" ");
+			tip = hash;
+			if (date) copy.timestamp = Number(date);
+		}
+		if (!tip || !target || tip === target) continue;
+		const count = await git("rev-list", "--count", `${target}..${tip}`);
+		if (count) copy.ahead = Number(count);
+	}
+	if (!primary || !base || !remote || primary.branch !== main || !ids.has(remote) || !ids.has(base)) return;
+	const ahead = copies.filter((c) => c.branch && c.ahead).sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
+	if (
+		ahead.length > 0 &&
+		ahead.length <= 3 &&
+		(ids.get(base) === ids.get(remote) || (await git("rev-list", "--count", `${remote}..${base}`)) === "0")
+	)
+		primary.newer = ahead[0]?.branch;
+}
+
+export async function savedCheckouts(host: MachineHost, folder: FolderPath, ctx: Context) {
+	const directory = directories(host, ctx);
+	if (!(await directory(folder))) return [];
+	const copies = await checkouts(host, folder, directory, ctx);
+	if (!copies.some((c) => c.folder === folder)) return [];
+	await facts(host, copies, ctx);
+	return copies.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
 }
 
 async function localProjects(host: MachineHost, roots: readonly FolderPath[], ctx: Context) {
@@ -188,8 +246,12 @@ export async function catalog(
 	ctx: Context,
 ): Promise<Catalog> {
 	const [local, github] = await Promise.all([localProjects(host, roots, ctx), githubProjects(host, ctx)]);
-	const defaults = new Map(github.remote.map((repo) => [repo.github.toLowerCase(), repo.main]));
-	for (const item of local.local) if (item.github) item.main = defaults.get(item.github.toLowerCase()) ?? item.main;
+	for (const group of new Set(local.local.map((c) => c.group)))
+		await facts(
+			host,
+			local.local.filter((c) => c.group === group),
+			ctx,
+		);
 	ctx.abortSignal?.throwIfAborted();
 	return { machine, ...local, ...github };
 }

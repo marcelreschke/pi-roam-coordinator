@@ -146,3 +146,43 @@ it("clones only listed names into a fresh destination beside projects and never 
 		[["repo", "clone", "https://github.com/Me/shop", folder]],
 	);
 });
+
+it("suggests the latest of up to three ahead branches only against a clean default baseline", async (t) => {
+	const { host, home, git, repo, fake } = await fixture(t);
+	await writeFile(fake, gh.replaceAll("main:'trunk'", "main:'other'"));
+	const folder = join(home, "projects/shop");
+	await repo(folder);
+	git(folder, "remote", "add", "origin", "https://github.com/Me/shop");
+	const commit = (where: string) =>
+		git(where, "-c", "user.name=A", "-c", "user.email=a@example.org", "commit", "-qm", "Work", "--allow-empty");
+	commit(folder);
+	git(folder, "update-ref", "refs/remotes/origin/trunk", "HEAD");
+	git(folder, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+	const add = (name: string) => {
+		const path = join(home, name);
+		git(folder, "worktree", "add", "-qb", name, path);
+		commit(path);
+		return path;
+	};
+	commit(add("first"));
+	async function read() {
+		return (await catalog(host, machine, [], ctx)).local;
+	}
+	const [primary, linked] = await read();
+	assert.equal(primary?.newer, "first");
+	assert.equal(linked?.ahead, 2);
+	assert.ok(linked?.timestamp);
+	commit(folder);
+	assert.equal((await read())[0]?.newer, undefined);
+	git(folder, "update-ref", "refs/remotes/origin/trunk", "HEAD");
+	const second = add("second");
+	execFileSync(
+		"git",
+		["-c", "user.name=A", "-c", "user.email=a@example.org", "commit", "--allow-empty", "-qm", "New"],
+		{ cwd: second, env: { ...process.env, GIT_COMMITTER_DATE: "2030-01-03T10:00:00Z" } },
+	);
+	add("third");
+	assert.equal((await read())[0]?.newer, "second");
+	add("fourth");
+	assert.equal((await read())[0]?.newer, undefined);
+});

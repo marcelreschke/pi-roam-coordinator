@@ -667,3 +667,18 @@ a.goal:hover {
 	color: var(--semantic-color-text-negative);
 	font: var(--semantic-typography-ui-secondary);
 }
+
+.repoHint {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-link);
+	background: none;
+	border: none;
+	text-align: start;
+	overflow-wrap: anywhere;
+	max-inline-size: 32%;
+	cursor: pointer;
+	padding: 8px 4px;
+}
+.repoHint:hover {
+	text-decoration: underline;
+}

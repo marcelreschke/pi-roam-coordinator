@@ -91,7 +91,11 @@ or remove an entry. Removal never deletes files. A failed clone may leave a fold
 Discovery checks `origin` (HTTPS or SSH), grouping worktrees by checkout. It checks up to 32 configured locations,
 their siblings and common folders under home (`dev/projects`, `projects`, `code`, `src`, `repos`, `Developer`, `dev`),
 up to 256 children per folder and 512 in total, never following directory symlinks. The proposed clone destination
-is a new folder beside the most projects. Another existing checkout can be selected instead. Use **Without a local
+is a new folder beside the most projects. A single clone is added at its primary checkout, regardless of linked
+worktrees; for multiple clones choose the primary folder. **Edit → Use another checkout** lists worktrees newest
+commit first, with dates and counts relative to the local default branch (or its local tracking ref). No fetch.
+After adding, a one-time link points to the newest of one to three branches with additional commits, only if the
+primary checkout is on the default branch and has no commits beyond its known `origin` tracking ref. Use **Without a local
 copy** for issues, pull requests, reviews and research in scratch; both manual and delegated threads get the GitHub
 name. Choose **Get local copy** later before changing or testing code. GitHub access for agents depends on their
 own tools and permissions.

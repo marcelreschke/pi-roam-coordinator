@@ -1131,9 +1131,16 @@ it("searches GitHub and local projects, picks worktrees, clones explicitly and a
 	await b.type("input[data-repo-search], [data-repo-search] input", "shop");
 	assert.equal(await b.evaluate(shown('[data-candidate="studio/mobile"]')), false);
 	await b.click('[data-candidate="studio/shop"]');
-	await b.wait(shown('[data-checkout="feature/cart"]'));
+	await b.wait(shown('[data-checkout="main"]'));
+	assert.equal(await b.evaluate(`document.querySelectorAll('[data-checkout]').length`), 2);
 	await shot(b, "multiple");
+	await b.evaluate(
+		`Array.from(document.querySelectorAll('[data-checkout]')).find(row=>row.textContent.includes('~/projects/shop ·')).click()`,
+	);
+	await b.click('[data-edit-repo="shop"]');
+	await b.click("[data-switch-checkout]");
 	await b.click('[data-checkout="feature/cart"]');
+	await b.click("[data-save-repos]");
 	await b.wait(shown('[data-edit-repo="shop"]'));
 	assert.match(await b.text('[data-edit-repo="shop"]'), /feature\/cart/);
 	await pick("studio/mobile");
@@ -1166,4 +1173,70 @@ it("searches GitHub and local projects, picks worktrees, clones explicitly and a
 	await b.click('[data-repo-menu="notes"]');
 	await b.click("[data-make-default]");
 	await b.wait(`document.querySelector('[data-edit-repo]')?.dataset.editRepo==='notes'`);
+});
+
+it("adds the primary checkout immediately and changes the draft to a linked checkout", BROWSER, async () => {
+	const { world, b } = await defaultsCase("unset");
+	const root = join(world.t.home, "projects");
+	const cwd = join(root, "shop");
+	await mkdir(cwd, { recursive: true });
+	const git = (...args: string[]) =>
+		execFileSync("git", ["-c", "user.name=A", "-c", "user.email=a@example.com", ...args], { cwd });
+	git("init", "-qb", "main");
+	git("remote", "add", "origin", "git@github.com:studio/shop.git");
+	git("commit", "--allow-empty", "-qm", "Initial");
+	git("update-ref", "refs/remotes/origin/main", "HEAD");
+	git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+	git("worktree", "add", "-qb", "local/older", join(root, "shop-old"));
+	const next = join(root, "shop-next");
+	git("worktree", "add", "-qb", "local/checkout", next);
+	execFileSync(
+		"git",
+		["-c", "user.name=A", "-c", "user.email=a@example.com", "commit", "--allow-empty", "-qm", "New"],
+		{ cwd: next, env: { ...process.env, GIT_COMMITTER_DATE: "2030-01-03T10:00:00Z" } },
+	);
+	await b.click("[data-add-repo]");
+	await b.click('[data-candidate="studio/shop"]');
+	await b.wait(shown("[data-newer]"));
+	assert.match(await b.text('[data-edit-repo="shop"]'), /main/);
+	await b.settled("[data-coordinator-settings]");
+	await shot(b, "primary");
+	await b.click("[data-newer]");
+	await b.wait(shown('[data-checkout="local/checkout"]'));
+	const first = "[data-checkout]";
+	assert.match(await b.text(first), /local\/checkout/);
+	assert.match(await b.text(first), /2030/);
+	assert.match(await b.text(first), /1 Commit/);
+	await shot(b, "switch");
+	await b.click(first);
+	await b.click("[data-save-repos]");
+	await b.wait(shown('[data-edit-repo="shop"]'));
+	assert.match(await b.text('[data-edit-repo="shop"]'), /local\/checkout/);
+	assert.match(await b.text('[data-edit-repo="shop"]'), /shop-next/);
+	await b.reload();
+	await b.click('[data-edit-repo="shop"]');
+	await b.click("[data-switch-checkout]");
+	await b.click('[data-checkout="main"]');
+	await b.click("[data-save-repos]");
+	await b.wait(shown('[data-edit-repo="shop"]'));
+	assert.match(await b.text('[data-edit-repo="shop"]'), /main/);
+});
+
+it("asks before adding a linked worktree without a primary checkout", BROWSER, async () => {
+	const { world, b } = await defaultsCase("unset");
+	const root = join(world.t.home, "projects");
+	const cwd = join(world.t.home, "bare");
+	await mkdir(root, { recursive: true });
+	await mkdir(cwd);
+	const git = (...args: string[]) =>
+		execFileSync("git", ["-c", "user.name=A", "-c", "user.email=a@example.com", ...args], { cwd });
+	git("init", "--bare", "-qb", "main");
+	git("remote", "add", "origin", "git@github.com:studio/shop.git");
+	const linked = join(root, "shop");
+	git("worktree", "add", "-q", "--orphan", "-b", "local/linked", linked);
+	await b.click("[data-add-repo]");
+	await b.click('[data-candidate="studio/shop"]');
+	await b.wait(`document.querySelector('[data-checkout], [data-edit-repo]') !== null`);
+	assert.equal(await b.evaluate(shown('[data-checkout="local/linked"]')), true);
+	assert.deepEqual(await repoNames(b), []);
 });

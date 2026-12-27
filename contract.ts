@@ -147,6 +147,9 @@ export const Checkout = obj({
 	github: opt(GitHubName),
 	main: opt(str()),
 	group: FolderPath,
+	timestamp: opt(int()),
+	ahead: opt(int()),
+	newer: opt(str()),
 });
 export type Checkout = Static<typeof Checkout>;
 export const RemoteRepo = obj({ github: GitHubName, description: str(), main: str() });
@@ -243,6 +246,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 	},
 	methods: {
 		catalog: method(obj({}), Catalog),
+		checkouts: method(obj({ machine: MachineId, folder: FolderPath }), arr(Checkout)),
 		cloneRepo: method(obj({ github: GitHubName, parent: FolderPath }), Checkout),
 		saveEntries: method(obj({ entries: Entries, expected: Entries }), nul()),
 		setRepos: method(obj({ repos: Repos, expected: opt(Repos) }), nul()),
@@ -296,7 +300,17 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 		},
 		configure: {
 			label: messages.message("tickConfigure"),
-			gives: ["mark", "setGoal", "setLimit", "setRepos", "openRepo", "catalog", "cloneRepo", "saveEntries"],
+			gives: [
+				"mark",
+				"setGoal",
+				"setLimit",
+				"setRepos",
+				"openRepo",
+				"catalog",
+				"checkouts",
+				"cloneRepo",
+				"saveEntries",
+			],
 			atLeast: { people: editor, agents: admin },
 		},
 	},

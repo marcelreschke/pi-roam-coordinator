@@ -42,7 +42,11 @@ function candidates({ remote, local }: Catalog) {
 		item.copies.push(copy);
 		result.set(key, item);
 	}
-	return [...result.values()];
+	return [...result.values()].map((item) => {
+		const primaries = new Set(item.copies.filter((c) => c.group === c.folder).map((c) => c.group));
+		const copies = item.copies.filter((c) => c.group === c.folder || !primaries.has(c.group));
+		return { ...item, copies: copies.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0)) };
+	});
 }
 function label(item: Candidate) {
 	return item.github ?? lastName(item.copies[0]?.group ?? "");
@@ -82,7 +86,7 @@ export function RepoSearch({
 	configure: Configure;
 	existing?: Entry;
 	rows: readonly Entry[];
-	choose: (entry: Entry) => void;
+	choose: (entry: Entry, newer?: string) => void;
 	cancel: () => void;
 	pending: boolean;
 }) {
@@ -120,14 +124,15 @@ export function RepoSearch({
 				? fromCopy(
 						location.machine,
 						copy,
-						items.find((item) => item.copies.includes(copy)),
+						items.find((item) => item.copies.some((other) => other.group === copy.group)),
 					)
 				: { ...location, name: suggestedName(location.folder), purpose: "" },
 		);
 	}
 	function pick(item: Candidate) {
 		const [copy] = item.copies;
-		if (catalog && copy && item.copies.length === 1) choose(fromCopy(catalog.machine, copy, item));
+		if (catalog && copy && copy.folder === copy.group && item.copies.length === 1)
+			choose(fromCopy(catalog.machine, copy, item), copy.newer);
 		else {
 			setFailed(false);
 			select(item);
@@ -229,31 +234,13 @@ export function RepoSearch({
 					{selected.copies.length ? (
 						<>
 							<span className={styles.repoPath}>{t("repoPick")}</span>
-							<div className={styles.repoResults}>
-								{selected.copies.map((copy) => (
-									<button
-										type="button"
-										key={copy.folder}
-										className={styles.repoSummary}
-										data-linked={copy.group !== copy.folder ? "" : undefined}
-										data-checkout={copy.branch}
-										disabled={busy}
-										onClick={() => choose(fromCopy(catalog.machine, copy, selected))}
-									>
-										<FolderIcon />
-										<span className={styles.repoDetails}>
-											<strong>{copy.branch ?? lastName(copy.folder)}</strong>
-											<span className={styles.repoPath}>
-												<LocationPicker
-													workspace={workspace}
-													value={{ machine: catalog.machine, folder: copy.folder }}
-													look="row"
-												/>
-											</span>
-										</span>
-									</button>
-								))}
-							</div>
+							<CheckoutList
+								workspace={workspace}
+								machine={catalog.machine}
+								copies={selected.copies}
+								busy={busy}
+								select={(copy) => choose(fromCopy(catalog.machine, copy, selected), copy.newer)}
+							/>
 						</>
 					) : github ? (
 						<>
@@ -339,6 +326,59 @@ export function RepoSearch({
 					{t("repoCancel")}
 				</Button>
 			</div>
+		</div>
+	);
+}
+
+export function CheckoutList({
+	workspace,
+	machine,
+	copies,
+	busy,
+	select,
+}: {
+	workspace: WorkspaceId;
+	machine: Entry["machine"];
+	copies: Checkout[];
+	busy: boolean;
+	select: (copy: Checkout) => void;
+}) {
+	const { t } = useMessages(messages);
+	return (
+		<div className={styles.repoResults}>
+			{copies.map((copy) => (
+				<button
+					type="button"
+					key={copy.folder}
+					className={styles.repoSummary}
+					data-linked={copy.group !== copy.folder ? "" : undefined}
+					data-checkout={copy.branch ?? "HEAD"}
+					disabled={busy}
+					onClick={() => select(copy)}
+				>
+					<FolderIcon />
+					<span className={styles.repoDetails}>
+						<strong>{copy.branch ?? "HEAD"}</strong>
+						{copy.timestamp !== undefined ? (
+							<span className={styles.repoPath}>
+								{new Date(copy.timestamp * 1000).toLocaleDateString(undefined, {
+									year: "numeric",
+									month: "short",
+									day: "numeric",
+								})}
+								{copy.ahead && copy.main ? ` · ${t("repoAhead", copy.ahead, copy.main)}` : null}
+							</span>
+						) : null}
+						<span className={styles.repoPath}>
+							<LocationPicker
+								workspace={workspace}
+								value={{ machine: machine, folder: copy.folder }}
+								look="row"
+							/>
+						</span>
+					</span>
+				</button>
+			))}
 		</div>
 	);
 }

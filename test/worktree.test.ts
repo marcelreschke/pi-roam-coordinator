@@ -385,4 +385,10 @@ describe("a thread with a worktree", () => {
 		assert.match(git("worktree", "list", "--porcelain"), /locked someone-else/);
 		assert.equal(left().branches, "coordinator/fix-login");
 	});
+	it("never force-removes files introduced during a failed start", async () => {
+		const tea = await coordinatorIn(repository);
+		await afterCheckout("echo keep > important; exit 1");
+		await assert.rejects(started(tea, {}));
+		assert.ok(existsSync(join(checkoutRoot(), "fix-login", "important")));
+	});
 });

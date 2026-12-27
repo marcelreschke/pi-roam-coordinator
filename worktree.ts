@@ -53,7 +53,7 @@ export type MadeWorktree = {
 	readonly worktree: Worktree;
 	/** The threads' own folder in it, which may lie below its top. */
 	readonly location: { readonly machine: MachineId; readonly folder: FolderPath };
-	/** Removes it and its branch again, with everything in it: only for one no thread began in. Never rejects. */
+	/** Removes it and its branch again, when still clean: only for one no thread began in. Never rejects. */
 	readonly undo: () => Promise<void>;
 	/** Drop this start’s short-lived lock after the session exists. */
 	readonly keep: () => Promise<void>;
@@ -225,10 +225,13 @@ async function finishClaim(
 			.map((entry) => entry.split("\0"));
 	const fields = (await entries()).find((entry) => entry[0] === `worktree ${path}`);
 	if (fields?.includes(`locked ${claim}`)) {
-		if (keepTree || !fields.includes(`branch ${ref}`) || !fields.includes(`HEAD ${commit}`)) {
-			await must(repo, ["worktree", "unlock", "--", path], context);
-		} else {
-			await must(repo, ["worktree", "remove", "--force", "--force", "--", path], context);
+		await must(repo, ["worktree", "unlock", "--", path], context);
+		if (!keepTree && fields.includes(`branch ${ref}`) && fields.includes(`HEAD ${commit}`)) {
+			// Recheck after unlocking. Never force removal: Git must also refuse a new lock or unexpected changes.
+			const clean = await git(repo.host, path, ["--no-optional-locks", "status", "--porcelain"], context);
+			const now = (await entries()).find((entry) => entry[0] === `worktree ${path}`);
+			if (clean.exitCode === 0 && !clean.stdout && now?.includes(`HEAD ${commit}`) && now.includes(`branch ${ref}`))
+				await must(repo, ["worktree", "remove", "--", path], context);
 		}
 	}
 	if (keepTree || (await entries()).some((entry) => entry.includes(`branch ${ref}`))) return;

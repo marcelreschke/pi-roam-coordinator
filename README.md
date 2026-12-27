@@ -90,7 +90,7 @@ The coordinator reads `look().repos` and chooses `repo` by name, asking when unc
 (default `HEAD`, no fetch). Worktrees go beside Pi's scratch folders. Each thread gets one target. The list shows
 its starting folder name and any branch created for it, not later manual changes. For resolved threads, Check worktree
 compares the branch with the specified base. HEAD means the original branch (or starting commit if detached). A squash or rebase
-can still show as unmerged. The check never removes work. A failed start attempts cleanup only before session creation.
+can still show as unmerged. The check never removes work. A failed start attempts cleanup only before session creation. It leaves changed files for manual inspection.
 
 Worktree implementation and tests adapted from [PR #2](https://github.com/badlogic/pi-roam-coordinator/pull/2)
 by Alisher Isroilov (IsroilovA), revision `0064c833b252df9ad846337479ac3fa4272a439b`, MIT (see LICENSE).

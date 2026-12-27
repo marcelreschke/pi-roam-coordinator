@@ -102,7 +102,15 @@ function ResultRow({
 }
 
 /** Add, for someone who may put something here. */
-export function Add({ workspace, plus = false }: { readonly workspace: WorkspaceId; readonly plus?: boolean }) {
+export function Add({
+	workspace,
+	plus = false,
+	onMade,
+}: {
+	readonly workspace: WorkspaceId;
+	readonly plus?: boolean;
+	readonly onMade?: (thing: ThingId) => void;
+}) {
 	const { t } = useMessages(messages);
 	const sheet = useSheet();
 	const links = useLinks();
@@ -136,8 +144,10 @@ export function Add({ workspace, plus = false }: { readonly workspace: Workspace
 					onClose={sheet.close}
 					onAdded={(made) => {
 						sheet.close();
-						if (made.kind === "thing") links.open(...resultLink(workspace, workspace, made.thing));
-						else links.open({ kind: "workspace", workspace: made.workspace });
+						if (made.kind === "thing") {
+							onMade?.(made.thing);
+							links.open(...resultLink(workspace, workspace, made.thing));
+						} else links.open({ kind: "workspace", workspace: made.workspace });
 					}}
 				/>
 			) : null}

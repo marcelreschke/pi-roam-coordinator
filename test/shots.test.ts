@@ -183,7 +183,7 @@ describe("the app", () => {
 		await b.wait(shown("[data-pane-layout] [data-markdown-documents-view]"));
 		await expectEmbedded(b, tea);
 	});
-	it("refuses another coordinator’s widget and an inaccessible id even on a phone", BROWSER, async () => {
+	it("refuses another coordinator’s widget and a mismatched home even on a phone", BROWSER, async () => {
 		const world = await opened(DESKTOP);
 		const tea = await coordinatorAnswering(world, ["Ready."]);
 		const other = await coordinatorAnswering(world, ["Ready."]);
@@ -211,6 +211,7 @@ describe("the app", () => {
 		await b.click(plus);
 		const pick = (kind: string) => `[data-things-make="${kind}"]`;
 		await b.wait(shown(pick(WidgetKind.name)));
+
 		await b.click(pick(WidgetKind.name));
 		await b.wait(shown("[data-html-widgets-make] textarea"));
 		await b.type("[data-html-widgets-make] textarea", "<h1>Tea</h1>");
@@ -604,12 +605,23 @@ describe("the app", () => {
 	});
 
 	it("shows a Viewer how things stand, and nothing they can't do", BROWSER, async () => {
+		let secret: string;
 		let at: { readonly tea: Tea; readonly black: SessionId } | undefined;
 		page = await openPage(
 			{
 				plugins: [plugin, TEST_MODEL_PROVIDER],
 				as: async (server) => {
-					const tea = await busy(await worldOf(server));
+					const world = await worldOf(server);
+					const tea = await busy(world);
+					const mine = await newSession(world, tea.place, "Private");
+					const widget = await makeWidget(world, mine);
+					await as(world, world.owner, async (ctx) => {
+						await withTicks(await ctx.get(Workspace, { workspace: mine }), "share")!.setPrivate(
+							{ private: true },
+							ctx,
+						);
+					});
+					secret = `/at/w/${tea.place}/-/~result/${mine}/${widget}?app=pi.coding.app`;
 					at = { tea, black: tea.black };
 					return person(server, { name: "Vic", in: [tea.place], role: "viewer" }, context);
 				},
@@ -627,7 +639,12 @@ describe("the app", () => {
 		await b.wait(shown(`[data-coding-hosted-view] [data-coordinator-thread="${black}"]`));
 		await b.back();
 		await b.wait(shown("[data-coordinator-overview]"));
-		for (const act of ["new", "row-resolve", "request", "waiting", "goal-link"])
+		await page.open(secret!);
+		await b.wait(shown("[data-coordinator-screen] [data-things-not-available]"));
+		assert.doesNotMatch(await b.text("body"), /Tea timer/);
+		await b.back();
+		await b.wait(shown("[data-coordinator-overview]"));
+		for (const act of ["plus", "new", "row-resolve", "request", "waiting", "goal-link"])
 			assert.equal(await b.evaluate(`document.querySelector("[data-coordinator-${act}]") === null`), true, act);
 	});
 

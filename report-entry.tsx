@@ -3,7 +3,7 @@
 
 import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { Collapsible } from "@earendil-works/elanor-react";
-import type { SessionId } from "@earendil-works/pi-roam/v1";
+import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ExpandLessIcon, ExpandMoreIcon, useKindIcon, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { EntryRendererProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useContext, useState } from "react";
@@ -49,7 +49,7 @@ export function ReportBody({ entry }: EntryRendererProps<ReportData>) {
 			{made.length === 0 ? null : (
 				<div className={styles.made}>
 					{made.map((thing) => (
-						<MadeLink key={thing.thing} made={thing} thread={thread} />
+						<MadeLink embedded={here ? embedded : null} key={thing.thing} made={thing} thread={thread} />
 					))}
 				</div>
 			)}
@@ -58,15 +58,21 @@ export function ReportBody({ entry }: EntryRendererProps<ReportData>) {
 }
 
 /** A document, widget or board of the thread's: opened beside the chat. */
-function MadeLink({ made, thread }: { readonly made: Made; readonly thread: SessionId }) {
+function MadeLink({
+	embedded,
+	made,
+	thread,
+}: {
+	readonly embedded: WorkspaceId | null;
+	readonly made: Made;
+	readonly thread: SessionId;
+}) {
 	const links = useLinks();
 	const Icon = useKindIcon()(made.kind);
-	const embedded = useContext(Embedded);
-	const here = useContext(ChatThreads)?.has(thread);
-	const href =
-		embedded && here
-			? links.href(...resultLink(embedded, thread, made.thing))
-			: links.href({ kind: "thing", workspace: thread, thing: made.thing });
+
+	const href = embedded
+		? links.href(...resultLink(embedded, thread, made.thing))
+		: links.href({ kind: "thing", workspace: thread, thing: made.thing });
 	return (
 		<a data-coordinator-made={made.thing} href={href}>
 			<Icon />

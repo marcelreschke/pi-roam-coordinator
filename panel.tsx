@@ -2,7 +2,7 @@
 // (`context.tsx`) as two tabs, and what they open in their place: a thread with its session's own header, and, each
 // under a bar with its way back, a new thread's start, a document, a widget or whatever else the address names.
 
-import { Button, IconButton, Tabs } from "@earendil-works/elanor-react";
+import { IconButton, Tabs } from "@earendil-works/elanor-react";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
@@ -31,7 +31,7 @@ import { HoldState } from "./hold-state.tsx";
 import { useMayMakeIn } from "./makes.ts";
 import { messages } from "./messages.ts";
 import { Overview } from "./overview.tsx";
-import { ResultGrid, useResults } from "./result-grid.tsx";
+import { ResultGrid, ResultView, useResults } from "./result-grid.tsx";
 import { type AppRoute, appRoute, CHAT, panelPiece, type Route, type Shown } from "./route.ts";
 import { ClosedThread } from "./slots.ts";
 import { type ThreadActs, ThreadHead } from "./thread-head.tsx";
@@ -116,17 +116,7 @@ function PhoneResult(props: PanelProps & { result: Extract<AppRoute, { kind: "re
 	const { rows, loading } = useResults(props, [result.thing]);
 	return (
 		<Opened name={rows[0]?.name} to={CONTEXT} workspace={workspace}>
-			{rows.length ? (
-				<div className={styles.hosted}>
-					<HostedView
-						target={{ kind: "thing", workspace: result.workspace, thing: result.thing }}
-						piece={route.inner}
-						onPiece={(piece, how) => (how === "push" ? route.go(result, piece) : route.replace(result, piece))}
-					/>
-				</div>
-			) : loading ? null : (
-				<NotAvailable />
-			)}
+			{rows.length ? <ResultView result={result} route={route} /> : loading ? null : <NotAvailable />}
 		</Opened>
 	);
 }
@@ -148,7 +138,6 @@ export function PanelTabs({
 }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
-	const narrow = useNarrowViewport();
 	const embedded = useContext(Embedded);
 	const starts = useMayMakeIn(workspace, SessionWorkspace);
 	const open = (route: AppRoute) =>
@@ -173,7 +162,7 @@ export function PanelTabs({
 				))}
 				<Tabs.Indicator />
 			</Tabs.List>
-			{!starts ? null : narrow ? (
+			{starts ? (
 				<IconButton
 					aria-label={t("newThread")}
 					data-coordinator-new=""
@@ -182,11 +171,7 @@ export function PanelTabs({
 				>
 					<AddIcon />
 				</IconButton>
-			) : (
-				<Button data-coordinator-new="" hierarchy="tertiary" iconStart={<AddIcon />} onClick={() => open(NEW)}>
-					{t("newThread")}
-				</Button>
-			)}
+			) : null}
 		</div>
 	);
 }

@@ -1,4 +1,4 @@
-import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { SessionId, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { Destination, Target } from "@earendil-works/pi-roam/v1/web";
 import { createContext } from "react";
 import { appRoute } from "./route.ts";
@@ -19,11 +19,7 @@ export function threadLink(
 			] as const);
 }
 
-export function resultLink(
-	workspace: WorkspaceId,
-	home: WorkspaceId,
-	thing: import("@earendil-works/pi-roam/v1").ThingId,
-): readonly [Target, Destination] {
+export function resultLink(workspace: WorkspaceId, home: WorkspaceId, thing: ThingId): readonly [Target, Destination] {
 	return [
 		{ kind: "workspace", workspace },
 		{ kind: "piece", piece: appRoute.format({ kind: "result", workspace: home, thing }) },

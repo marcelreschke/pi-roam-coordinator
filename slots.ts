@@ -17,6 +17,14 @@ export const ResolvedOpen = web.pageSlot<boolean>("resolved-open", {
 /** The thread closed last in a workspace, until its row has the focus. */
 export const ClosedThread = web.pageSlot<SessionId | undefined>("closed-thread", { initial: undefined });
 
+const PREFIX = "item:";
+export const paneOf = (thing: ThingId) => `${PREFIX}${thing}` as PaneId;
+export function thingOf(id: string): ThingId | undefined {
+	if (!id.startsWith(PREFIX)) return;
+	const thing = id.slice(PREFIX.length);
+	return thing && checkValue(ThingId, thing) === undefined ? (thing as ThingId) : undefined;
+}
+
 /** Only ids persist. Resolve names, homes and access again for this person. */
 export const ResultTabs = web.pageSlot<PaneNode>("results", {
 	initial: paneTree(["threads" as PaneId, "context" as PaneId]),
@@ -29,12 +37,7 @@ export const ResultTabs = web.pageSlot<PaneNode>("results", {
 			if (
 				ids.includes("threads") &&
 				ids.includes("context") &&
-				ids.every(
-					(id) =>
-						id === "threads" ||
-						id === "context" ||
-						(id.startsWith("item:") && checkValue(ThingId, id.slice(5)) === undefined),
-				)
+				ids.every((id) => id === "threads" || id === "context" || thingOf(id) !== undefined)
 			)
 				return tree;
 		},

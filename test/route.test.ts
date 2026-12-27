@@ -14,6 +14,8 @@ describe("the piece", () => {
 	it("reads back what it writes", () => {
 		const routes: readonly AppRoute[] = [
 			CHAT,
+			{ kind: "standalone" },
+			{ kind: "thread", session: thread },
 			{ kind: "threads" },
 			{ kind: "context" },
 			{ kind: "new" },
@@ -24,6 +26,7 @@ describe("the piece", () => {
 
 	it("refuses what it doesn't know of its own, and hands on what a hosted view wrote", () => {
 		assert.equal(appRoute.parse(["~threads", "a"]), undefined);
+		assert.equal(appRoute.parse(["~thread"]), undefined);
 		assert.deepEqual(appRoute.parse(["edit"]), { value: CHAT, inner: ["edit"] });
 	});
 });

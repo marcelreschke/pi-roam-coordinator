@@ -16,6 +16,7 @@ import { homePart } from "@earendil-works/pi-roam/v1/web/home";
 import { entryRenderer, SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { CoordinatorAppView } from "./app.tsx";
 import { coordinatorCards } from "./cards.ts";
+import { CodingView } from "./coding-view.tsx";
 import {
 	COORDINATOR_SWITCHES,
 	CoordinatedWorkspace,
@@ -52,6 +53,15 @@ export default defineFacet((_host, self) => {
 		title: messages.message("workspace"),
 		icon: CallSplitIcon,
 		make: { component: CoordinatorMake },
+		views: [
+			{
+				id: coordinatorPlugin.view("embedded"),
+				title: messages.message("app"),
+				read: ["info"],
+				component: CodingView,
+				route: appRoute,
+			},
+		],
 	});
 	thingPage(self, CoordinatorKind, {
 		title: messages.message("coordinator"),

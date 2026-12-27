@@ -12,6 +12,7 @@ import {
 	ErrorLine,
 	type Held,
 	HostedView,
+	NotAvailable,
 	type Target,
 	useAction,
 	useLinks,
@@ -21,10 +22,12 @@ import {
 	usePageSlot,
 } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame, StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useContext, useMemo } from "react";
 import styles from "./app.module.css";
 import { ContextTab } from "./context.tsx";
 import type { CoordinatorKind } from "./contract.ts";
+import { Embedded, threadLink } from "./embedded.ts";
+import { HoldState } from "./hold-state.tsx";
 import { useMayMakeIn } from "./makes.ts";
 import { messages } from "./messages.ts";
 import { Overview } from "./overview.tsx";
@@ -52,6 +55,7 @@ export type PanelProps = {
 export function Panel(props: PanelProps) {
 	const { t } = useMessages(messages);
 	const { workspace, shown, route } = props;
+	const embedded = useContext(Embedded);
 	const links = useLinks();
 	switch (shown.kind) {
 		case "chat":
@@ -63,13 +67,19 @@ export function Panel(props: PanelProps) {
 				<Opened name={t("newThread")} to={THREADS} workspace={workspace}>
 					<div className={styles.start}>
 						<StartComposer
-							onStarted={(session) => links.replace({ kind: "workspace", workspace: session })}
+							onStarted={(session) => links.replace(...threadLink(embedded, session))}
 							place={workspace}
 						/>
 					</div>
 				</Opened>
 			);
 		case "thread":
+			// A pasted subroute may name a session outside this coordinator. Only host visible children.
+			if (route.value.kind === "thread") {
+				if (props.threads.kind !== "ready") return <HoldState hold={props.threads} />;
+				if (![...props.threads.groups.values()].some((group) => group.some((row) => row.session === shown.session)))
+					return <NotAvailable />;
+			}
 			return <OpenedThread {...props} session={shown.session} />;
 		case "target":
 			return (
@@ -129,9 +139,21 @@ export function PanelTabs({
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const narrow = useNarrowViewport();
+	const embedded = useContext(Embedded);
 	const starts = useMayMakeIn(workspace, SessionWorkspace);
 	const open = (route: AppRoute) =>
-		links.open({ kind: "workspace", workspace }, { kind: "piece", piece: appRoute.format(route) });
+		links.open(
+			{ kind: "workspace", workspace },
+			{
+				kind: "piece",
+				piece:
+					embedded && route.kind === "new"
+						? ["~startThread"]
+						: !embedded && route.kind === "chat"
+							? ["~standalone"]
+							: appRoute.format(route),
+			},
+		);
 	return (
 		<div className={styles.tabs}>
 			<Tabs.List>

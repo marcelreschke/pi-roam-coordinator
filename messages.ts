@@ -5,6 +5,7 @@ import { coordinatorPlugin } from "./plugin.ts";
 export const messages = coordinatorPlugin.messages({
 	en: {
 		app: "Coordinator",
+		standalone: "Open in Coordinator",
 		workspace: "Coordinator",
 		coordinator: "Coordinator",
 		tickRead: "See the threads",
@@ -85,6 +86,7 @@ export const messages = coordinatorPlugin.messages({
 	},
 	de: {
 		app: "Koordinator",
+		standalone: "Im Koordinator öffnen",
 		workspace: "Koordinator",
 		coordinator: "Koordinator",
 		tickRead: "Threads sehen",

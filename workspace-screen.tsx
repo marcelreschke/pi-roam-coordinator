@@ -27,13 +27,14 @@ import {
 	useThing,
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
-import { type PointerEvent, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
 import { CoordinatorApp, type CoordinatorId, CoordinatorKind } from "./contract.ts";
+import { Embedded } from "./embedded.ts";
 import { HoldState } from "./hold-state.tsx";
 import { messages } from "./messages.ts";
 import { COORDINATOR_READ, type CoordinatorHeld, Panel, PanelTabs } from "./panel.tsx";
-import { appRoute, CHAT, type Focus, type Route, type Shown, shownAt } from "./route.ts";
+import { CHAT, type Focus, type Route, type Shown, shownAt } from "./route.ts";
 import { useThreads } from "./threads-held.ts";
 
 /** What the screen takes: the workspace, what its address names (`focus`, `target`) and the app's piece. */
@@ -205,7 +206,7 @@ function isTab(shown: Shown): boolean {
 function Chat({ held, route }: { readonly held: CoordinatorHeld; readonly route: Route }) {
 	const { t } = useMessages(messages);
 	const { session } = held.data;
-	const chat = route.value.kind === "chat";
+	const chat = route.value.kind === "chat" || route.value.kind === "standalone";
 	if (session === null) return <p className={styles.quiet}>{t("preparing")}</p>;
 	return (
 		<HostedView
@@ -248,11 +249,27 @@ function Title({
 	const { t } = useMessages(messages);
 	const sheet = useSheet();
 	const setUp = useSetUp(workspace);
+	const embedded = useContext(Embedded);
+	const links = useLinks();
 	return (
 		<div className={styles.title}>
 			<TitleRow
 				actions={
 					<>
+						{embedded ? (
+							<Button
+								data-coordinator-standalone=""
+								hierarchy="tertiary"
+								onClick={() =>
+									links.open(
+										{ kind: "workspace", workspace },
+										{ kind: "app", app: CoordinatorApp, piece: ["~standalone"] },
+									)
+								}
+							>
+								{t("standalone")}
+							</Button>
+						) : null}
 						<IconButton
 							aria-label={t("share")}
 							data-coordinator-share=""
@@ -321,7 +338,7 @@ function SettingsScreen({
 }) {
 	const links = useLinks();
 	if (target.kind !== "workspace" && target.kind !== "thing") return <NotAvailable />;
-	const back = () => links.replace({ kind: "workspace", workspace }, { kind: "piece", piece: appRoute.format(CHAT) });
+	const back = () => links.replace({ kind: "workspace", workspace }, { kind: "piece", piece: ["~standalone"] });
 	return (
 		<div className={styles.screen} data-coordinator-settings-screen="">
 			<div className={styles.bar}>

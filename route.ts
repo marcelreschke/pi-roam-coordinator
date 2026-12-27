@@ -2,15 +2,19 @@
 // (`shownAt`): one of the panel's tabs, a thread, a new thread's start, or whatever else the address names (a document,
 // a place below). Every one is a link and a step of the browser's Back.
 
-import type { SessionId, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { checkValue, type SessionId, sessionOf, type ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { RouteShape, Target, ViewRoute } from "@earendil-works/pi-roam/v1/web";
 
 /**
  * The app's piece: none is the workspace itself (its chat, on a desktop beside its threads), `~threads` and `~context`
  * the panel's tabs (on a phone each a screen), `~new` the start of a thread, `~settings` the Settings face of what the
- * address names. A thread has no piece: its address is its session's own, which opens for a guest of it alone too.
+ * address names. Standalone uses a session's own address (also for guests). Coding hosts the thread at
+ * `~thread/<id>` under its coordinator; `~startThread` avoids Coding's reserved `~new`.
+ * `~standalone` explicitly requests the app instead of taking the default path into Coding.
  */
 export type AppRoute =
+	| { readonly kind: "standalone" }
+	| { readonly kind: "thread"; readonly session: SessionId }
 	| { readonly kind: "chat" }
 	| { readonly kind: "threads" }
 	| { readonly kind: "context" }
@@ -30,8 +34,16 @@ export const appRoute: RouteShape<AppRoute> = {
 	parse: (segments) => {
 		const [first] = segments;
 		switch (first) {
+			case "~thread": {
+				const id = segments[1];
+				return segments.length === 2 && id && checkValue(WorkspaceId, id) === undefined
+					? { value: { kind: "thread", session: sessionOf(id as WorkspaceId) }, inner: [] }
+					: undefined;
+			}
+			case "~standalone":
 			case "~threads":
 			case "~context":
+			case "~startThread":
 			case "~new":
 			case "~settings":
 				return segments.length === 1 ? { value: { kind: KINDS[first] }, inner: [] } : undefined;
@@ -39,10 +51,18 @@ export const appRoute: RouteShape<AppRoute> = {
 				return { value: CHAT, inner: segments };
 		}
 	},
-	format: (value) => (value.kind === "chat" ? [] : [`~${value.kind}`]),
+	format: (value) =>
+		value.kind === "thread" ? ["~thread", value.session] : value.kind === "chat" ? [] : [`~${value.kind}`],
 };
 
-const KINDS = { "~threads": "threads", "~context": "context", "~new": "new", "~settings": "settings" } as const;
+const KINDS = {
+	"~standalone": "standalone",
+	"~startThread": "new",
+	"~threads": "threads",
+	"~context": "context",
+	"~new": "new",
+	"~settings": "settings",
+} as const;
 
 /** What a coordinated workspace shows beside its chat. */
 export type Shown =
@@ -71,7 +91,7 @@ export function shownAt(route: AppRoute, focus: Focus, own: SessionId | null): S
 			return focus.session === own ? CHAT_SHOWN : { kind: "thread", session: focus.session };
 		case "here":
 			// The Settings face is drawn before this is asked.
-			return route.kind === "settings" ? CHAT_SHOWN : route;
+			return route.kind === "settings" || route.kind === "standalone" ? CHAT_SHOWN : route;
 	}
 }
 

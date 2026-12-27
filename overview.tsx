@@ -18,9 +18,10 @@ import {
 	usePageSlot,
 } from "@earendil-works/pi-roam/v1/web";
 import { reasonOf, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 import styles from "./app.module.css";
 import type { CoordinatorKind } from "./contract.ts";
+import { Embedded, threadLink } from "./embedded.ts";
 import { GROUPS, type Group, type Thread } from "./groups.ts";
 import { HoldState } from "./hold-state.tsx";
 import { messages } from "./messages.ts";
@@ -134,6 +135,7 @@ function Row({
 	readonly resolve: Resolve | undefined;
 }) {
 	const { t } = useMessages(messages);
+	const embedded = useContext(Embedded);
 	const links = useLinks();
 	const link = useRef<HTMLAnchorElement>(null);
 	// Back from this thread by its Close: the focus returns to where it was opened.
@@ -152,7 +154,7 @@ function Row({
 			<a
 				className={styles.row}
 				data-unread={thread.mark === "unread" ? "" : undefined}
-				href={links.href({ kind: "workspace", workspace: thread.session })}
+				href={links.href(...threadLink(embedded, thread.session))}
 				ref={link}
 			>
 				<span className={styles.mark}>

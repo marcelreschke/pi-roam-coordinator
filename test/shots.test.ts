@@ -8,6 +8,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, MyMarks, type SessionId, withTicks } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ReadAt } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type Browser,
@@ -25,6 +26,7 @@ import {
 	as,
 	coordinating,
 	coordinatorAnswering,
+	makePlace,
 	modelAnswering,
 	newSession,
 	notesOf,
@@ -34,15 +36,20 @@ import {
 	say,
 	script,
 	sessionsIn,
+	startOn,
 	type Tea,
 	TOOLS,
 	type World,
 	worldOf,
 } from "./world.ts";
 
+const demo = process.env.COORDINATOR_DEMO === "1";
 const SHOTS = process.env.COORDINATOR_SHOTS;
 
-const BROWSER = { timeout: 60_000, skip: process.env.CHROMIUM_BIN === undefined ? "no CHROMIUM_BIN" : false };
+const BROWSER = {
+	timeout: demo ? 720_000 : 120_000,
+	skip: process.env.CHROMIUM_BIN === undefined ? "no CHROMIUM_BIN" : false,
+};
 
 let plugin: string;
 let page: OpenedPage;
@@ -127,37 +134,144 @@ async function busy(world: World): Promise<Tea & { readonly black: SessionId; re
 }
 
 describe("the app", () => {
-	it("keeps the dragged chat proportion across reloads, but only splits a desktop", BROWSER, async () => {
-		const world = await opened(DESKTOP);
-		const tea = await coordinatorAnswering(world, ["Ready."]);
+	it("prototype: switches projects in Coding and keeps the coordinator when navigating threads", BROWSER, async () => {
+		const world = await opened({ ...DESKTOP, width: 1500 });
 		const b = page.browser;
-		const divider = "[data-coordinator-divider]";
-		const screen = "[data-coordinator-screen]";
-		await page.open(`/at/w/${tea.place}`);
-		async function expectShare(share: number) {
-			await b.wait(shown(divider));
-			const { width } = await b.box(screen);
-			const chat = await b.box(`${screen} h3`);
-			assert.ok(Math.abs(chat.width - width * share) < 2, `chat ${chat.width} of ${width}, expected ${share}`);
+		const project = async (name: string) => {
+			const folder = join(world.t.home, name);
+			await mkdir(folder);
+			return makePlace(world, world.pi, Project.name, name, { folder });
+		};
+		await startOn(
+			world,
+			await modelAnswering(world, ["The first note is about green tea. We can add black tea next."]),
+		);
+		const kitchen = await project("Kitchen");
+		const garden = await project("Garden");
+		const a = await coordinatorAnswering(world, ["Ready."], {
+			in: kitchen,
+			goal: "Prepare brewing notes for the kitchen",
+		});
+		await say(world, a.session, "Which note should we start with?");
+		await saidIn(world, a.session, (text) => text.includes("first note"), "chat");
+		const c = await coordinatorAnswering(world, ["Ready."], { in: garden, goal: "Plan the herb garden" });
+		const thread = await newSession(world, a.place, "Green tea", {
+			model: await modelAnswering(world, ["Use water at 75 °C."]),
+		});
+		await say(world, thread, "What water temperature should I use?");
+		await saidIn(world, thread, (text) => text.includes("75"), "the temperature");
+		const row = (id: string) => `[data-coding-row="${id}"]`;
+		const open = async (parent: string, tea: Tea) => {
+			await b.wait(shown(row(parent)));
+			if (!(await b.evaluate(shown(row(tea.place))))) await b.click(`[data-coding-fold="${parent}"]`);
+			await b.wait(shown(row(tea.place)));
+			await b.click(row(tea.place));
+			await ready(tea);
+		};
+		const ready = async (tea: Tea) => {
+			await b.wait(
+				shown(
+					`[data-coding-hosted-view] [data-coordinator-screen="${tea.place}"] [data-transcript-session="${tea.session}"] [data-composer]`,
+				),
+			);
+			await b.wait(shown("[data-coding-sidebar]"));
+		};
+		const list = "[data-coordinator-overview]";
+		const detail = `[data-coordinator-thread="${thread}"] [data-composer]`;
+		try {
+			await page.open("/?app=pi.coding.app");
+			await open(kitchen, a);
+			await open(garden, c);
+			await b.back();
+			await ready(a);
+			await b.forward();
+			await ready(c);
+			await b.reload();
+			await ready(c);
+			await open(kitchen, a);
+			const link = `[data-coordinator-thread-row="${thread}"] a`;
+			await b.wait(shown(link));
+			await b.wait(`document.body.innerText.includes("The first note")`);
+			await b.settled(link);
+			await shot(b, "coding");
+			if (demo) {
+				console.log("Prototype ready. The isolated browser will close after ten minutes.");
+				await new Promise((resolve) => setTimeout(resolve, 600000));
+				return;
+			}
+			await b.click(link);
+			await b.wait(shown(detail));
+			await ready(a);
+			await b.settled(detail);
+			await shot(b, "coding-thread");
+			await b.back();
+			await b.wait(shown(list));
+			await b.forward();
+			await b.wait(shown(detail));
+			await b.reload();
+			await b.wait(shown(detail));
+			await ready(a);
+			await b.open(await b.evaluate<string>("location.href"));
+			await b.wait(shown(detail));
+			await ready(a);
+			await b.click("[data-coordinator-close]");
+			await b.wait(shown(list));
+			await ready(a);
+			await b.click("[data-coordinator-standalone]");
+			await b.wait(`${shown(list)} && !document.querySelector("[data-coding-sidebar]")`);
+			await b.click(link);
+			await b.wait(shown(detail));
+			await page.open(`/at/w/${thread}`);
+			await b.wait(shown(detail));
+		} catch (e) {
+			console.log(await b.evaluate("[location.href,document.body.innerText.slice(0,600)]"));
+			await shot(b, "failure");
+			throw e;
 		}
-		await expectShare(0.5);
-		const { x, width } = await b.box(screen);
-		const { y, height } = await b.box(divider);
-		await b.drag(divider, x + width * 0.6, y + height / 2);
-		await expectShare(0.6);
-		await b.size({ ...DESKTOP, width: DESKTOP.width + 200 });
-		await b.reload();
-		await expectShare(0.6);
-		await b.size(PHONE);
-		await b.wait(shown('[data-coordinator-tab="threads"]'));
-		assert.equal(await b.evaluate(`document.querySelector("${divider}") === null`), true);
 	});
+
+	for (const standalone of [true, false])
+		it(
+			`${standalone ? "standalone" : "Coding"}: keeps the dragged chat proportion across reloads, but only splits a desktop`,
+			BROWSER,
+			async () => {
+				const world = await opened(DESKTOP);
+				const tea = await coordinatorAnswering(world, ["Ready."]);
+				const b = page.browser;
+				const divider = "[data-coordinator-divider]";
+				const screen = "[data-coordinator-screen]";
+				await page.open(`/at/w/${tea.place}`);
+				await b.wait(shown("[data-coordinator-standalone]"));
+				if (standalone) {
+					await b.click("[data-coordinator-standalone]");
+					await b.wait(`!document.querySelector("[data-coding-sidebar]")`);
+				}
+				async function expectShare(share: number) {
+					await b.wait(shown(divider));
+					assert.equal(await b.evaluate(shown("[data-coding-sidebar]")), !standalone);
+					const { width } = await b.box(screen);
+					const chat = await b.box(`${screen} h3`);
+					assert.ok(Math.abs(chat.width - width * share) < 2, `chat ${chat.width} of ${width}, expected ${share}`);
+				}
+				await expectShare(0.5);
+				const { x, width } = await b.box(screen);
+				const { y, height } = await b.box(divider);
+				await b.drag(divider, x + width * 0.6, y + height / 2);
+				await expectShare(0.6);
+				await b.size({ ...DESKTOP, width: DESKTOP.width + 200 });
+				await b.reload();
+				await expectShare(0.6);
+				await b.size(PHONE);
+				await b.wait(shown('[data-coordinator-tab="threads"]'));
+				assert.equal(await b.evaluate(`document.querySelector("${divider}") === null`), true);
+			},
+		);
 
 	it("answers a question in the overview, opens, steers and resolves a thread, and goes Back", BROWSER, async () => {
 		const world = await opened(DESKTOP);
 		const tea = await busy(world);
 		const b = page.browser;
-		await page.open(`/at/w/${tea.place}`);
+		await page.open(`/at/w/${tea.place}/-/~standalone?app=badlogic.coordinator.app`);
 		await b.wait(shown(`[data-coordinator-group="waiting"] [data-coordinator-request]`));
 		await b.wait(shown(`[data-transcript-session="${tea.session}"]`));
 		await b.wait(`document.querySelector("[data-coordinator-waiting]")?.dataset.coordinatorWaiting === "1"`);
@@ -328,6 +442,10 @@ describe("the app", () => {
 		await b.wait(shown(`[data-coordinator-thread-row="${black}"] [data-coordinator-state="waitsForAnswer"]`));
 		await b.wait(shown(`[data-transcript-session="${tea.session}"]`));
 		await shot(b, "32-viewer");
+		await page.open(`/at/w/${tea.place}/-/~thread/${black}?app=pi.coding.app`);
+		await b.wait(shown(`[data-coding-hosted-view] [data-coordinator-thread="${black}"]`));
+		await b.back();
+		await b.wait(shown("[data-coordinator-overview]"));
 		for (const act of ["new", "row-resolve", "request", "waiting", "goal-link"])
 			assert.equal(await b.evaluate(`document.querySelector("[data-coordinator-${act}]") === null`), true, act);
 	});
@@ -374,3 +492,30 @@ async function shot(b: Browser, name: string): Promise<void> {
 	const { data } = (await b.call("Page.captureScreenshot", { format: "png", clip })) as { readonly data: string };
 	await writeFile(join(SHOTS, `${name}.png`), Buffer.from(data, "base64"));
 }
+
+if (process.env.COORDINATOR_BEFORE)
+	it("prototype: opens an existing coordinator after applying the new web facet", BROWSER, async () => {
+		const old = await pluginCopy(process.env.COORDINATOR_BEFORE);
+		try {
+			page = await openPage(
+				{ plugins: [old, TEST_MODEL_PROVIDER], as: machineOwner, viewport: DESKTOP, ownServer: "upgrade" },
+				context,
+			);
+			const world = await worldOf(page.server);
+			const tea = await coordinatorAnswering(world, ["Ready."]);
+			const b = page.browser;
+			await page.open(`/at/w/${tea.place}`);
+			await b.wait(shown("[data-coordinator-divider]"));
+			assert.equal(await b.evaluate(shown("[data-coding-sidebar]")), false);
+			await pluginCopy(plugin, old);
+			await world.t.apply(context);
+			await page.open("/?app=pi.coding.app");
+			const row = `[data-coding-row="${tea.place}"]`;
+			await b.wait(shown(row));
+			await b.click(row);
+			await b.wait(shown(`[data-coding-hosted-view] [data-coordinator-screen="${tea.place}"] [data-composer]`));
+			await b.wait(shown("[data-coding-sidebar]"));
+		} finally {
+			await rm(old, { recursive: true, force: true });
+		}
+	});

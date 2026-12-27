@@ -2,7 +2,7 @@
 // (`shownAt`): one of the panel's tabs, a thread, a new thread's start, or whatever else the address names (a document,
 // a place below). Every one is a link and a step of the browser's Back.
 
-import { checkValue, type SessionId, sessionOf, type ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { checkValue, type SessionId, sessionOf, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { RouteShape, Target, ViewRoute } from "@earendil-works/pi-roam/v1/web";
 import { CoordinatorApp } from "./contract.ts";
 
@@ -14,6 +14,7 @@ import { CoordinatorApp } from "./contract.ts";
  * `~standalone` explicitly requests the app instead of taking the default path into Coding.
  */
 export type AppRoute =
+	| { readonly kind: "result"; readonly workspace: WorkspaceId; readonly thing: ThingId }
 	| { readonly kind: "standalone" }
 	| { readonly kind: "thread"; readonly session: SessionId }
 	| { readonly kind: "chat" }
@@ -34,6 +35,17 @@ export const SETTINGS: AppRoute = { kind: "settings" };
 export const appRoute: RouteShape<AppRoute> = {
 	parse: (segments) => {
 		const [first] = segments;
+		if (first === "~result") {
+			const [, workspace, thing, ...inner] = segments;
+			if (
+				!workspace ||
+				!thing ||
+				checkValue(WorkspaceId, workspace) !== undefined ||
+				checkValue(ThingId, thing) !== undefined
+			)
+				return undefined;
+			return { value: { kind: "result", workspace: workspace as WorkspaceId, thing: thing as ThingId }, inner };
+		}
 		if (first === "~thread") {
 			const id = segments[1];
 			return segments.length === 2 && id && checkValue(WorkspaceId, id) === undefined
@@ -45,7 +57,13 @@ export const appRoute: RouteShape<AppRoute> = {
 		return { value: CHAT, inner: segments };
 	},
 	format: (value) =>
-		value.kind === "thread" ? ["~thread", value.session] : value.kind === "chat" ? [] : [`~${value.kind}`],
+		value.kind === "result"
+			? ["~result", value.workspace, value.thing]
+			: value.kind === "thread"
+				? ["~thread", value.session]
+				: value.kind === "chat"
+					? []
+					: [`~${value.kind}`],
 };
 
 const KINDS = {
@@ -93,6 +111,8 @@ export function shownAt(route: AppRoute, focus: Focus, own: SessionId | null): S
 		case "session":
 			return focus.session === own ? CHAT_SHOWN : { kind: "thread", session: focus.session };
 		case "here":
+			if (route.kind === "result")
+				return { kind: "target", target: { kind: "thing", workspace: route.workspace, thing: route.thing } };
 			// The Settings face is drawn before this is asked.
 			return route.kind === "settings" || route.kind === "standalone" ? CHAT_SHOWN : route;
 	}

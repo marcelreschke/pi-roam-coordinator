@@ -18,3 +18,14 @@ export function threadLink(
 				{ kind: "piece", piece: appRoute.format({ kind: "thread", session }) },
 			] as const);
 }
+
+export function resultLink(
+	workspace: WorkspaceId,
+	home: WorkspaceId,
+	thing: import("@earendil-works/pi-roam/v1").ThingId,
+): readonly [Target, Destination] {
+	return [
+		{ kind: "workspace", workspace },
+		{ kind: "piece", piece: appRoute.format({ kind: "result", workspace: home, thing }) },
+	];
+}

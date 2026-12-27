@@ -507,3 +507,9 @@ a.goal:hover {
 		padding: var(--semantic-dimension-space-padding-medium);
 	}
 }
+
+/* The grid's pane body scrolls but is not itself a flex container. */
+.paneView {
+	block-size: 100%;
+	box-sizing: border-box;
+}

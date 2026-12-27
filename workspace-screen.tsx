@@ -5,6 +5,7 @@
 
 import { Button, IconButton, Tabs } from "@earendil-works/elanor-react";
 import { idOf, type ViewId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { SessionView } from "@earendil-works/pi-roam/v1/transcript";
 import {
 	Apps,
@@ -32,9 +33,11 @@ import styles from "./app.module.css";
 import { CoordinatorApp, type CoordinatorId, CoordinatorKind } from "./contract.ts";
 import { ChatThreads, Embedded } from "./embedded.ts";
 import { HoldState } from "./hold-state.tsx";
+import { useMayMakeIn } from "./makes.ts";
 import { messages } from "./messages.ts";
 import { COORDINATOR_READ, type CoordinatorHeld, Panel, PanelTabs } from "./panel.tsx";
-import { CHAT, type Focus, type Route, type Shown, STANDALONE, shownAt } from "./route.ts";
+import { ShownResults } from "./result-grid.tsx";
+import { CHAT, type Focus, panelPiece, type Route, type Shown, STANDALONE, shownAt } from "./route.ts";
 import { useThreads } from "./threads-held.ts";
 
 /** What the screen takes: the workspace, what its address names (`focus`, `target`) and the app's piece. */
@@ -101,6 +104,7 @@ function Ready({
 		return (
 			<div className={styles.screen} data-coordinator-screen={workspace}>
 				{title}
+				{own ? <ShownResults session={own} workspace={workspace} /> : null}
 				<Columns label={t("coordinator")}>
 					<div className={styles.main}>
 						<h3 className={styles.chatHead}>{t("coordinator")}</h3>
@@ -253,6 +257,8 @@ function Title({
 	const { t } = useMessages(messages);
 	const sheet = useSheet();
 	const setUp = useSetUp(workspace);
+	const starts = useMayMakeIn(workspace, SessionWorkspace);
+	const narrow = useNarrowViewport();
 	const embedded = useContext(Embedded);
 	const links = useLinks();
 	return (
@@ -260,6 +266,20 @@ function Title({
 			<TitleRow
 				actions={
 					<>
+						{starts && !narrow ? (
+							<Button
+								data-coordinator-new=""
+								hierarchy="tertiary"
+								onClick={() =>
+									links.open(
+										{ kind: "workspace", workspace },
+										{ kind: "piece", piece: panelPiece({ kind: "new" }, embedded !== null) },
+									)
+								}
+							>
+								{t("newThread")}
+							</Button>
+						) : null}
 						{embedded ? (
 							<Button
 								data-coordinator-standalone=""

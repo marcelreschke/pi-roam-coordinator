@@ -1,3 +1,4 @@
+import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
 // The app in a browser on a real server with faux models, at desktop and phone width: a coordinator with threads that
 // ask, work, are done and resolved. What a person does there goes through the page: a question answered in the overview,
 // a thread opened, written to and resolved, and Back from each step. With `COORDINATOR_SHOTS` naming a folder it leaves
@@ -7,8 +8,17 @@ import assert from "node:assert/strict";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, MyMarks, type SessionId, until, withTicks } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT as context,
+	MyMarks,
+	type SessionId,
+	until,
+	Workspace,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ServerRuntime, type Submitted } from "@earendil-works/pi-roam/v1/server";
 import { ReadAt } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -150,6 +160,142 @@ async function expectEmbedded(b: Browser, tea: Tea) {
 const codingRow = (id: string) => `[data-coding-row="${id}"]`;
 
 describe("the app", () => {
+	const threadRail = process.env.THREADS_PLUGIN;
+	const contextTab = '[data-pane-tab="context"] [role=tab], [data-coordinator-tab="context"]';
+	const resultRow = (thing: string) => `[data-coordinator-result="${thing}"]`;
+	it("adds a tab when the coordinator shows a document without switching away from Threads", BROWSER, async () => {
+		const world = await opened(DESKTOP);
+		const tea = await coordinatorAnswering(world, [
+			script(
+				'const { document } = await tools.pi__markdown_documents__document__make({name:"Kitchen plan",markdown:"# Steep"});return await tools.pi__things__workspace__open({thing:document});',
+			),
+			"Ready.",
+		]);
+		const b = page.browser;
+		await page.open(`/at/w/${tea.place}`);
+		await expectEmbedded(b, tea);
+		await b.wait(shown("[data-pane-tabs]"));
+		await say(world, tea.session, "Show the plan.");
+		await saidIn(world, tea.session, (t) => t.includes("Ready."), "shown");
+		await b.settled("[data-pane-tabs]");
+		assert.match(await b.text("[data-pane-tabs]"), /Kitchen plan/);
+		await b.click('[data-pane-tab^="item:"] [role=tab]');
+		await b.wait(shown("[data-pane-layout] [data-markdown-documents-view]"));
+		await expectEmbedded(b, tea);
+	});
+	it("refuses another coordinator’s widget and an inaccessible id even on a phone", BROWSER, async () => {
+		const world = await opened(DESKTOP);
+		const tea = await coordinatorAnswering(world, ["Ready."]);
+		const other = await coordinatorAnswering(world, ["Ready."]);
+		const widget = await makeWidget(world, other.place);
+		const b = page.browser;
+		for (const home of [other.place, tea.place]) {
+			await page.open(`/at/w/${tea.place}/-/~result/${home}/${widget}?app=pi.coding.app`);
+			await expectEmbedded(b, tea);
+			await b.wait(shown("[data-coordinator-screen] [data-things-not-available]"));
+			await b.size(PHONE);
+			await b.settled("[data-coordinator-screen]");
+			assert.equal(await b.evaluate(shown("[data-coordinator-screen] [data-things-not-available]")), true);
+			await b.size(DESKTOP);
+		}
+	});
+	it("makes a widget with + and a board with Add without leaving Coding", BROWSER, async () => {
+		const world = await opened(DESKTOP);
+		const tea = await coordinatorAnswering(world, ["Ready."]);
+		const b = page.browser;
+		await page.open(`/at/w/${tea.place}`);
+		await expectEmbedded(b, tea);
+		await b.wait(shown("[data-coordinator-new]"));
+		const plus = "[data-pane-group-end] [data-coordinator-plus]";
+		assert.equal(await b.evaluate(shown(plus)), true);
+		await b.click(plus);
+		const pick = (kind: string) => `[data-things-make="${kind}"]`;
+		await b.wait(shown(pick(WidgetKind.name)));
+		await b.click(pick(WidgetKind.name));
+		await b.wait(shown("[data-html-widgets-make] textarea"));
+		await b.type("[data-html-widgets-make] textarea", "<h1>Tea</h1>");
+		await b.click("[data-things-make-go]");
+		await b.wait(shown("[data-pane-layout] [data-html-widgets-frame]"));
+		await expectEmbedded(b, tea);
+		await b.click(contextTab);
+		await b.wait(shown("[data-coordinator-add]"));
+		await b.click("[data-coordinator-add]");
+		await b.wait(shown(pick(BoardKind.name)));
+		await b.click(pick(BoardKind.name));
+		await b.wait(shown("[data-pane-layout] [data-canvas-surface]"));
+		await expectEmbedded(b, tea);
+	});
+	async function makeWidget(world: World, workspace: WorkspaceId) {
+		return as(
+			world,
+			world.owner,
+			async (ctx) =>
+				(
+					await withTicks(await ctx.get(Workspace, { workspace }), "make")!.makeThing(
+						{
+							kind: WidgetKind.name,
+							name: "Tea timer",
+							input: {
+								html: `<style>body{background:#f7f5ea;color:#164436;padding:36px;font:18px system-ui} b{font-size:52px;display:block;margin:20px 0}button{background:#164436;color:white;padding:10px 24px;border:0;border-radius:20px;font:inherit}</style><small>GREEN TEA · 75 °C</small><b>02:30</b><button>Start timer</button>`,
+							},
+						},
+						ctx,
+					)
+				).thing,
+		);
+	}
+	it("opens a thread widget in a Context tab beside the chat", BROWSER, async () => {
+		const world = await opened({ ...DESKTOP, width: 1450 }, "dark", threadRail ? [threadRail] : []);
+		const tea = await coordinatorAnswering(world, ["Use water at 75 °C. I've put the timer in Context."], {
+			goal: "Tea notes for the kitchen",
+		});
+		const thread = await newSession(world, tea.place, "Green tea");
+		const widget = await makeWidget(world, thread);
+		await say(world, tea.session, "How should I brew green tea?");
+		await saidIn(world, tea.session, (t) => t.includes("timer"), "chat");
+		const b = page.browser;
+		await page.open(`/at/w/${tea.place}`);
+		await expectEmbedded(b, tea);
+		await b.click(contextTab);
+		await b.wait(shown(resultRow(widget)));
+		await b.click(resultRow(widget));
+		await b.wait(shown("[data-html-widgets-view]"));
+		assert.equal(await b.evaluate(shown("[data-coordinator-screen] [data-html-widgets-view]")), true);
+		await expectEmbedded(b, tea);
+		assert.match(await b.text("[data-pane-tabs]"), /Tea timer/);
+		assert.equal(await b.evaluate(shown("[data-pane-layout] [data-html-widgets-view]")), true);
+		await b.settled("[data-html-widgets-view]");
+		await b.wait(shown("[data-html-widgets-view] iframe"));
+		await b.settled("iframe");
+		await shot(b, "context-widget");
+		const other = await makeWidget(world, tea.place);
+		const select = (id: string) => `[data-pane-tab="item:${id}"] [role=tab]`;
+		const close = (id: string) => `[data-pane-close="item:${id}"]`;
+		await b.click(contextTab);
+		await b.wait(shown(resultRow(other)));
+		await b.click(resultRow(other));
+		await b.wait(shown(close(other)));
+		assert.equal(await b.evaluate(shown(select(widget))), true);
+		await b.back();
+		await b.wait(shown(resultRow(widget)));
+		await b.forward();
+		await b.wait(shown(close(other)));
+		await b.reload();
+		await expectEmbedded(b, tea);
+		await b.wait(shown(select(widget)));
+		await b.wait(shown(close(other)));
+		await b.click(contextTab);
+		await b.wait(shown(resultRow(widget)));
+		await b.click(resultRow(widget));
+		await b.wait(shown(close(widget)));
+		assert.equal(await b.evaluate('document.querySelectorAll("[data-pane-close]").length'), 2);
+		await b.click(close(widget));
+		await b.wait(shown(close(other)));
+		await b.click(close(other));
+		await b.wait(shown(resultRow(widget)));
+		assert.equal(await b.evaluate('document.querySelectorAll("[data-pane-close]").length'), 0);
+	});
+
 	it("switches projects in Coding and keeps the coordinator when navigating threads", BROWSER, async () => {
 		const world = await opened({ ...DESKTOP, width: 1500 });
 		const b = page.browser;
@@ -313,7 +459,7 @@ describe("the app", () => {
 		await b.wait(shown(`[data-coordinator-group="resolved"] [data-coordinator-thread-row="${tea.green}"]`));
 		await shot(b, "3-desktop-resolved");
 
-		await b.click(`[data-coordinator-tab="context"]`);
+		await b.click(contextTab);
 		await b.wait(shown("[data-coordinator-result]"));
 		await shot(b, "4-desktop-context");
 		await b.click("[data-coordinator-result]");
@@ -354,9 +500,13 @@ describe("the app", () => {
 		await shot(b, "13-phone-thread");
 		await b.back();
 		await b.wait(shown("[data-coordinator-request]"));
-		await b.click(`[data-coordinator-tab="context"]`);
+		await b.click(contextTab);
 		await b.wait(shown("[data-coordinator-result]"));
 		await shot(b, "14-phone-context");
+		await b.click("[data-coordinator-result]");
+		await b.wait(shown("[data-coordinator-screen] [data-markdown-documents-view]"));
+		await b.click("[data-coordinator-back]");
+		await b.wait(shown("[data-coordinator-result]"));
 		await page.open("/?app=badlogic.coordinator.app");
 		await b.wait(shown("[data-coordinator-waits]"));
 		await shot(b, "15-phone-home");
@@ -369,6 +519,13 @@ describe("the app", () => {
 		await page.open(`/at/w/${tea.place}`);
 		await expectEmbedded(b, tea);
 		const report = `[data-coordinator-report="${tea.green}"] a`;
+		const made = `[data-coordinator-report="${tea.green}"] [data-coordinator-made]`;
+		await b.wait(shown(made));
+		await b.click(made);
+		await b.wait(shown("[data-markdown-documents-view]"));
+		assert.equal(await b.evaluate(shown("[data-coordinator-screen] [data-markdown-documents-view]")), true);
+		await b.back();
+		await expectEmbedded(b, tea);
 		await b.wait(`document.querySelector('${report}')?.href.includes("~thread/")`);
 		await moving(world, tea.place, (at, ctx) => at.moveWorkspace({ workspace: tea.green, to: world.pi }, ctx));
 		await b.wait(`document.querySelector('${report}')?.href.includes("/at/w/${tea.green}")`);
@@ -587,7 +744,7 @@ if (process.env.COORDINATOR_BEFORE)
 				}
 				await page.open(`/at/w/${tea.place}`);
 				await checkState();
-				assert.equal(await b.evaluate(shown("[data-coding-sidebar]")), false);
+				await expectEmbedded(b, tea);
 				await page.open("/?app=pi.coding.app");
 				await remove();
 				await install(plugin);
@@ -608,7 +765,7 @@ if (process.env.COORDINATOR_BEFORE)
 				await install(old);
 				await page.open(`/at/w/${tea.place}`);
 				await checkState();
-				assert.equal(await b.evaluate(shown("[data-coding-sidebar]")), false);
+				await expectEmbedded(b, tea);
 				await writeFile(gate, "done");
 				await saidIn(world, working, (text) => text.includes("Prices checked."), "the running thread finished");
 				await b.evaluate(

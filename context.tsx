@@ -1,7 +1,7 @@
 // The Context tab: the documents, widgets and boards made in the workspace and its threads, the newest first, each a
 // link opening it in the panel, and Add for someone who may make one.
 
-import { Button, EmptyState } from "@earendil-works/elanor-react";
+import { Button, EmptyState, IconButton } from "@earendil-works/elanor-react";
 import type { SelectionRow, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import {
@@ -19,6 +19,7 @@ import {
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import styles from "./app.module.css";
 import { Results } from "./contract.ts";
+import { resultLink } from "./embedded.ts";
 import { HoldState } from "./hold-state.tsx";
 import { useMayMakeIn } from "./makes.ts";
 import { messages } from "./messages.ts";
@@ -47,6 +48,7 @@ export function ContextTab({ workspace }: { readonly workspace: WorkspaceId }) {
 				<div className={styles.group}>
 					{results.rows.map((row) => (
 						<ResultRow
+							workspace={workspace}
 							from={row.parent === workspace ? undefined : names.workspaces.get(row.parent)?.name}
 							key={row.row}
 							row={row}
@@ -70,14 +72,22 @@ export function ContextTab({ workspace }: { readonly workspace: WorkspaceId }) {
 }
 
 /** One result: its kind's icon, its name, the thread it is from and when it was made. */
-function ResultRow({ row, from }: { readonly row: SelectionRow<ThingId>; readonly from: string | undefined }) {
+function ResultRow({
+	workspace,
+	row,
+	from,
+}: {
+	readonly workspace: WorkspaceId;
+	readonly row: SelectionRow<ThingId>;
+	readonly from: string | undefined;
+}) {
 	const links = useLinks();
 	const Icon = useKindIcon()(row.kind);
 	return (
 		<a
 			className={styles.row}
 			data-coordinator-result={row.row}
-			href={links.href({ kind: "thing", workspace: row.parent, thing: row.row })}
+			href={links.href(...resultLink(workspace, row.parent, row.row))}
 		>
 			<span className={styles.mark}>
 				<Icon />
@@ -92,20 +102,46 @@ function ResultRow({ row, from }: { readonly row: SelectionRow<ThingId>; readonl
 }
 
 /** Add, for someone who may put something here. */
-function Add({ workspace }: { readonly workspace: WorkspaceId }) {
+export function Add({ workspace, plus = false }: { readonly workspace: WorkspaceId; readonly plus?: boolean }) {
 	const { t } = useMessages(messages);
 	const sheet = useSheet();
+	const links = useLinks();
 	if (!useMayMakeIn(workspace, DocumentKind)) return null;
 	return (
-		<div className={styles.add}>
-			<Button data-coordinator-add="" hierarchy="secondary" iconStart={<AddIcon />} onClick={() => sheet.open(ADD)}>
-				{t("add")}
-			</Button>
+		<>
+			{plus ? (
+				<IconButton
+					data-coordinator-plus=""
+					aria-label={t("add")}
+					hierarchy="tertiary"
+					onClick={() => sheet.open(ADD)}
+				>
+					<AddIcon />
+				</IconButton>
+			) : (
+				<div className={styles.add}>
+					<Button
+						data-coordinator-add=""
+						hierarchy="secondary"
+						iconStart={<AddIcon />}
+						onClick={() => sheet.open(ADD)}
+					>
+						{t("add")}
+					</Button>
+				</div>
+			)}
 			{sheet.isOpen(ADD) ? (
-				<AddThing onAdded={sheet.close} onClose={sheet.close} opens workspace={workspace} />
+				<AddThing
+					workspace={workspace}
+					onClose={sheet.close}
+					onAdded={(made) => {
+						sheet.close();
+						if (made.kind === "thing") links.open(...resultLink(workspace, workspace, made.thing));
+						else links.open({ kind: "workspace", workspace: made.workspace });
+					}}
+				/>
 			) : null}
-		</div>
+		</>
 	);
 }
-
 const ADD = "add";

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { sessionOf } from "@earendil-works/pi-roam/v1";
+import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type AppRoute, appRoute, CHAT, panelPiece, shownAt } from "../route.ts";
 
@@ -11,6 +12,17 @@ const thread = sessionOf(ids.workspace("thread"));
 const HERE = { kind: "here" } as const;
 
 describe("the piece", () => {
+	it("keeps a result under its coordinator, handing the view its own inner address", () => {
+		const thing = ids.thing("notes", DocumentKind);
+		const route = { kind: "result", workspace: thread, thing } as const;
+		assert.deepEqual(appRoute.parse(["~result", thread, thing, "edit"]), { value: route, inner: ["edit"] });
+		assert.deepEqual(appRoute.format(route), ["~result", thread, thing]);
+		assert.deepEqual(shownAt(route, HERE, own), {
+			kind: "target",
+			target: { kind: "thing", workspace: thread, thing },
+		});
+		assert.equal(appRoute.parse(["~result", thread]), undefined);
+	});
 	it("reads back what it writes", () => {
 		const routes: readonly AppRoute[] = [
 			CHAT,

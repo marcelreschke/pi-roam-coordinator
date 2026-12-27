@@ -31,6 +31,7 @@ import { HoldState } from "./hold-state.tsx";
 import { useMayMakeIn } from "./makes.ts";
 import { messages } from "./messages.ts";
 import { Overview } from "./overview.tsx";
+import { ResultGrid, useResults } from "./result-grid.tsx";
 import { type AppRoute, appRoute, CHAT, panelPiece, type Route, type Shown } from "./route.ts";
 import { ClosedThread } from "./slots.ts";
 import { type ThreadActs, ThreadHead } from "./thread-head.tsx";
@@ -57,11 +58,24 @@ export function Panel(props: PanelProps) {
 	const { workspace, shown, route } = props;
 	const embedded = useContext(Embedded);
 	const links = useLinks();
+	const narrow = useNarrowViewport();
+	if (
+		!narrow &&
+		(shown.kind === "chat" ||
+			shown.kind === "threads" ||
+			shown.kind === "context" ||
+			(route.value.kind === "result" && shown.kind === "target"))
+	)
+		return <ResultGrid {...props} />;
 	switch (shown.kind) {
 		case "chat":
 		case "threads":
 		case "context":
-			return <Lists {...props} />;
+			return shown.kind === "context" ? (
+				<ContextTab workspace={workspace} />
+			) : (
+				<Overview resolve={props.held.can.mark} threads={props.threads} workspace={workspace} />
+			);
 		case "new":
 			return (
 				<Opened name={t("newThread")} to={THREADS} workspace={workspace}>
@@ -80,7 +94,8 @@ export function Panel(props: PanelProps) {
 				if (!props.threads.sessions.has(shown.session)) return <NotAvailable />;
 			}
 			return <OpenedThread {...props} session={shown.session} />;
-		case "target":
+		case "target": {
+			if (route.value.kind === "result") return <PhoneResult {...props} result={route.value} />;
 			return (
 				<Opened name={<TargetName target={shown.target} />} to={CONTEXT} workspace={workspace}>
 					<div className={styles.hosted}>
@@ -92,35 +107,31 @@ export function Panel(props: PanelProps) {
 					</div>
 				</Opened>
 			);
+		}
 	}
 }
 
-const THREADS: AppRoute = { kind: "threads" };
-const CONTEXT: AppRoute = { kind: "context" };
-
-/** The two lists: on a desktop under tabs of their own, on a phone under the screen's. */
-function Lists({ workspace, held, threads, shown }: PanelProps) {
-	const narrow = useNarrowViewport();
-	const context = shown.kind === "context";
-	const list = context ? (
-		<ContextTab workspace={workspace} />
-	) : (
-		<Overview resolve={held.can.mark} threads={threads} workspace={workspace} />
-	);
-	if (narrow) return list;
-	const tab = context ? "context" : "threads";
-	const waiting = threads.kind === "ready" ? threads.groups.get("waiting")!.length : 0;
+function PhoneResult(props: PanelProps & { result: Extract<AppRoute, { kind: "result" }> }) {
+	const { result, workspace, route } = props;
+	const { rows, loading } = useResults(props, [result.thing]);
 	return (
-		<Tabs.Root className={styles.panel} value={tab}>
-			<PanelTabs tabs={DESKTOP_TABS} waiting={waiting} workspace={workspace} />
-			<Tabs.Panel className={styles.body} value={tab}>
-				{list}
-			</Tabs.Panel>
-		</Tabs.Root>
+		<Opened name={rows[0]?.name} to={CONTEXT} workspace={workspace}>
+			{rows.length ? (
+				<div className={styles.hosted}>
+					<HostedView
+						target={{ kind: "thing", workspace: result.workspace, thing: result.thing }}
+						piece={route.inner}
+						onPiece={(piece, how) => (how === "push" ? route.go(result, piece) : route.replace(result, piece))}
+					/>
+				</div>
+			) : loading ? null : (
+				<NotAvailable />
+			)}
+		</Opened>
 	);
 }
-
-const DESKTOP_TABS = ["threads", "context"] as const;
+const THREADS: AppRoute = { kind: "threads" };
+const CONTEXT: AppRoute = { kind: "context" };
 
 /** A tab: the chat (on a phone), the threads with how many wait for the reader, what was made. */
 export type TabName = "chat" | "threads" | "context";

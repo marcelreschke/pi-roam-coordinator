@@ -9,7 +9,7 @@ import type { EntryRendererProps } from "@earendil-works/pi-roam/v1/web/transcri
 import { useContext, useState } from "react";
 import styles from "./app.module.css";
 import type { Made, ReportData } from "./contract.ts";
-import { ChatThreads, Embedded, threadLink } from "./embedded.ts";
+import { ChatThreads, Embedded, resultLink, threadLink } from "./embedded.ts";
 import { messages } from "./messages.ts";
 import { lineOf } from "./words.ts";
 
@@ -61,8 +61,14 @@ export function ReportBody({ entry }: EntryRendererProps<ReportData>) {
 function MadeLink({ made, thread }: { readonly made: Made; readonly thread: SessionId }) {
 	const links = useLinks();
 	const Icon = useKindIcon()(made.kind);
+	const embedded = useContext(Embedded);
+	const here = useContext(ChatThreads)?.has(thread);
+	const href =
+		embedded && here
+			? links.href(...resultLink(embedded, thread, made.thing))
+			: links.href({ kind: "thing", workspace: thread, thing: made.thing });
 	return (
-		<a data-coordinator-made={made.thing} href={links.href({ kind: "thing", workspace: thread, thing: made.thing })}>
+		<a data-coordinator-made={made.thing} href={href}>
 			<Icon />
 			<span>{made.name}</span>
 		</a>

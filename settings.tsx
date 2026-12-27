@@ -194,7 +194,7 @@ function Folders({
 			) : null}
 			{inherited ? <RowNote data={{ "data-session-folder": "" }}>{t("repoInherited")}</RowNote> : null}
 			{rows.map((row, i) => (
-				<div className={styles.repoEdit} key={row.key}>
+				<div data-repo-row={i} className={styles.repoEdit} key={row.key}>
 					<Field.Root>
 						<Field.Label>{t("repoName")}</Field.Label>
 						<TextArea
@@ -209,17 +209,20 @@ function Folders({
 						<Field.Label>{t("purpose")}</Field.Label>
 						<TextArea
 							rows={1}
+							data-repo-purpose=""
 							maxLength={PURPOSE_MAX}
 							value={row.purpose}
 							onValueChange={(purpose) => edit(i, { purpose })}
 						/>
 					</Field.Root>
-					<LocationPicker
-						workspace={workspace}
-						look="row"
-						value={row.location}
-						onChange={(location) => edit(i, { location })}
-					/>
+					<div className={styles.repoFolder}>
+						<LocationPicker
+							workspace={workspace}
+							look="row"
+							value={row.location}
+							onChange={(location) => edit(i, { location })}
+						/>
+					</div>
 					<Button
 						data-remove-repo=""
 						hierarchy="tertiary"

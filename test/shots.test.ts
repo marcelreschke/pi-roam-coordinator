@@ -867,16 +867,16 @@ it("labels resolved worktrees and starts a manual thread in a named folder", BRO
 
 async function openRepoSettings(b: Browser) {
 	await b.click("[data-coordinator-set-up]");
-	await b.wait(shown("[data-coordinator-settings-screen]"));
-	await b.settled("[data-coordinator-settings-screen]");
+	await b.wait(shown("[data-things-workspace-settings]"));
+	await b.settled("[data-things-workspace-settings]");
 	await b.evaluate(
-		`Array.from(document.querySelectorAll('[data-coordinator-settings-screen] a,[data-coordinator-settings-screen] button')).find(e=>e.textContent.trim()==='Coordinator').click()`,
+		`Array.from(document.querySelectorAll('[data-things-workspace-settings] a,[data-things-workspace-settings] button')).find(e=>e.textContent.trim()==='Coordinator').click()`,
 	);
 	await b.wait(shown("[data-coordinator-limit]"));
-	await b.settled("[data-coordinator-settings-screen]");
+	await b.settled("[data-things-thing-settings]");
 }
-async function defaultsCase(kind: "folder" | "scratch" | "unset") {
-	const world = await opened(DESKTOP, "dark");
+async function defaultsCase(kind: "folder" | "scratch" | "unset", mode = "standalone") {
+	const world = await opened({ ...DESKTOP, height: 1250 }, "dark");
 	const thing = await seeded(world, ThisDevice);
 	const machine = idOf(Machine, { thing, kind: ThisDevice.name, implements: Machine.name })!;
 	const folder = join(world.t.home, "Kitchen");
@@ -887,7 +887,7 @@ async function defaultsCase(kind: "folder" | "scratch" | "unset") {
 			: { location: kind === "folder" ? { kind, location: { machine, folder } } : { kind, machine } }),
 	});
 	const b = page.browser;
-	await page.open(`/at/w/${tea.place}/-/~standalone?app=badlogic.coordinator.app`);
+	await page.open(`/at/w/${tea.place}${mode === "Coding" ? "" : "/-/~standalone?app=badlogic.coordinator.app"}`);
 	await b.wait(shown("[data-coordinator-set-up]"));
 	await openRepoSettings(b);
 	return { world, tea, b };
@@ -964,3 +964,58 @@ it("refuses to overwrite a repo list saved during an inherited draft", BROWSER, 
 		),
 	);
 });
+
+for (const mode of ["Coding", "standalone"])
+	it(`${mode}: confines each folder picker to its own field`, BROWSER, async () => {
+		const { b, tea, world } = await defaultsCase("folder", mode);
+		await b.click("[data-add-repo]");
+		const point = await b.evaluate<object>("({x:innerWidth-50,y:innerHeight/2})");
+		await b.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+		await shot(b, `hover-${mode}`);
+		assert.equal(await b.evaluate(`!!document.querySelector('[data-sessions-location]:hover')`), false);
+		for (const type of ["mousePressed", "mouseReleased"])
+			await b.call("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+		await b.settled("[data-things-thing-settings]");
+		assert.equal(await b.evaluate(shown("[role=dialog]")), false);
+		const row = '[data-repo-row="1"]';
+		const name = `${row} textarea`;
+		const purpose = `${row} textarea[data-repo-purpose],${row} [data-repo-purpose] textarea`;
+		for (const selector of [
+			name,
+			purpose,
+			`${row} [data-remove-repo]`,
+			"[data-add-repo]",
+			"[data-save-repos]",
+			...(mode === "Coding" ? [`[data-coding-row="${tea.place}"]`] : []),
+		]) {
+			assert.equal(
+				await b.evaluate(
+					`(()=>{const e=document.querySelector('${selector}');const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))})()`,
+				),
+				true,
+				selector,
+			);
+		}
+		await b.type(name, "Archive");
+		await b.type(purpose, "Old notes");
+		const picker = (i: number) => `[data-repo-row="${i}"] [data-sessions-location]`;
+		await b.click(picker(0));
+		await b.wait(shown("[role=listbox]"));
+		assert.match(await b.text("[role=listbox]"), /Kitchen/);
+		await b.escape();
+		await b.wait(`!document.querySelector('[role=dialog]')`);
+		await b.click(picker(1));
+		await b.wait(`document.querySelector('[role=listbox]')?.textContent.includes(${JSON.stringify(world.t.home)})`);
+		assert.doesNotMatch(await b.text("[role=listbox]"), /Kitchen/);
+		await b.settled("[role=dialog]");
+		await b.click("[role=listbox] [data-command-row]");
+		await b.wait(`!document.querySelector('[role=dialog]')`);
+		await b.click("[data-save-repos]");
+		await b.wait(`!document.querySelector('[data-save-repos]')`);
+		await b.reload();
+		await b.wait(shown(picker(1)));
+		assert.deepEqual(await repoNames(b), ["Kitchen", "Archive"]);
+		assert.equal(await b.evaluate(`document.querySelector('${purpose}').value`), "Old notes");
+		assert.match(await b.text(picker(0)), /Kitchen/);
+		assert.match(await b.text(picker(1)), /^~ ·/);
+	});

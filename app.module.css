@@ -531,6 +531,12 @@ a.goal:hover {
 	flex: 1 1 10rem;
 	min-width: 0;
 }
+/* LocationPicker in row mode stretches its hit area to the nearest positioned ancestor. */
+.repoFolder {
+	position: relative;
+	display: flex;
+	align-items: center;
+}
 .repoLabel {
 	display: block;
 	overflow: hidden;

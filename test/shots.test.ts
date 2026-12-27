@@ -127,6 +127,32 @@ async function busy(world: World): Promise<Tea & { readonly black: SessionId; re
 }
 
 describe("the app", () => {
+	it("keeps the dragged chat proportion across reloads, but only splits a desktop", BROWSER, async () => {
+		const world = await opened(DESKTOP);
+		const tea = await coordinatorAnswering(world, ["Ready."]);
+		const b = page.browser;
+		const divider = "[data-coordinator-divider]";
+		const screen = "[data-coordinator-screen]";
+		await page.open(`/at/w/${tea.place}`);
+		async function expectShare(share: number) {
+			await b.wait(shown(divider));
+			const { width } = await b.box(screen);
+			const chat = await b.box(`${screen} h3`);
+			assert.ok(Math.abs(chat.width - width * share) < 2, `chat ${chat.width} of ${width}, expected ${share}`);
+		}
+		await expectShare(0.5);
+		const { x, width } = await b.box(screen);
+		const { y, height } = await b.box(divider);
+		await b.drag(divider, x + width * 0.6, y + height / 2);
+		await expectShare(0.6);
+		await b.size({ ...DESKTOP, width: DESKTOP.width + 200 });
+		await b.reload();
+		await expectShare(0.6);
+		await b.size(PHONE);
+		await b.wait(shown('[data-coordinator-tab="threads"]'));
+		assert.equal(await b.evaluate(`document.querySelector("${divider}") === null`), true);
+	});
+
 	it("answers a question in the overview, opens, steers and resolves a thread, and goes Back", BROWSER, async () => {
 		const world = await opened(DESKTOP);
 		const tea = await busy(world);

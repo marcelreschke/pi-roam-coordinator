@@ -37,7 +37,30 @@ a.goal:hover {
 	flex: 1;
 	min-block-size: 0;
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	position: relative;
+}
+
+.divider {
+	margin: 0;
+	border: 0;
+	position: absolute;
+	inset-block: 0;
+	inline-size: var(--semantic-dimension-space-padding-small);
+	transform: translateX(-50%);
+	cursor: col-resize;
+	touch-action: none;
+	user-select: none;
+	z-index: 1;
+}
+
+.divider:hover::after,
+.divider:active::after,
+.divider:focus-visible::after {
+	content: "";
+	position: absolute;
+	inset-block: 0;
+	left: 50%;
+	border-inline-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-text-primary);
 }
 
 .main {

@@ -27,7 +27,7 @@ import {
 	useThing,
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useMemo } from "react";
+import { type PointerEvent, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import styles from "./app.module.css";
 import { CoordinatorApp, type CoordinatorId, CoordinatorKind } from "./contract.ts";
 import { HoldState } from "./hold-state.tsx";
@@ -96,7 +96,7 @@ function Ready({
 		return (
 			<div className={styles.screen} data-coordinator-screen={workspace}>
 				{title}
-				<div className={styles.columns}>
+				<Columns label={t("coordinator")}>
 					<div className={styles.main}>
 						<h3 className={styles.chatHead}>{t("coordinator")}</h3>
 						<div className={styles.chat}>
@@ -105,7 +105,7 @@ function Ready({
 						</div>
 					</div>
 					<div className={styles.side}>{panel}</div>
-				</div>
+				</Columns>
 			</div>
 		);
 	if (!isTab(shown))
@@ -125,6 +125,71 @@ function Ready({
 					{shown.kind === "chat" ? chat : panel}
 				</Tabs.Panel>
 			</Tabs.Root>
+		</div>
+	);
+}
+
+const CHAT_SHARE = "badlogic.coordinator.chatPercent";
+const MIN_SHARE = 25;
+const MAX_SHARE = 75;
+
+function initialShare(): number {
+	try {
+		const saved = Number(localStorage.getItem(CHAT_SHARE));
+		if (saved >= MIN_SHARE && saved <= MAX_SHARE) return saved;
+	} catch {
+		// Storage may be disabled.
+	}
+	return 50;
+}
+
+/** Desktop only. Keep the chat's proportion, not its width in this window. */
+function Columns({ children, label }: { readonly children: ReactNode; readonly label: string }) {
+	const [share, setShare] = useState(initialShare);
+	const offset = useRef(0);
+	function drag(event: PointerEvent<HTMLHRElement>) {
+		if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+		const { left, width } = event.currentTarget.parentElement!.getBoundingClientRect();
+		if (width > 0) resize(((event.clientX - offset.current - left) / width) * 100, event.type === "pointerup");
+	}
+	function resize(percent: number, save: boolean) {
+		const next = Math.max(MIN_SHARE, Math.min(MAX_SHARE, percent));
+		setShare(next);
+		if (!save) return;
+		try {
+			localStorage.setItem(CHAT_SHARE, String(next));
+		} catch {
+			// Still usable for this visit.
+		}
+	}
+	return (
+		<div className={styles.columns} style={{ gridTemplateColumns: `${share}% minmax(0, 1fr)` }}>
+			{children}
+			<hr
+				aria-label={label}
+				aria-orientation="vertical"
+				aria-valuemax={MAX_SHARE}
+				aria-valuemin={MIN_SHARE}
+				aria-valuenow={Math.round(share)}
+				className={styles.divider}
+				data-coordinator-divider=""
+				onKeyDown={(event) => {
+					if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+					event.preventDefault();
+					resize(share + (event.key === "ArrowLeft" ? -1 : 1), true);
+				}}
+				onPointerDown={(event) => {
+					if (event.button !== 0 || !event.isPrimary) return;
+					event.preventDefault();
+					const { left, width } = event.currentTarget.getBoundingClientRect();
+					offset.current = event.clientX - (left + width / 2);
+					event.currentTarget.setPointerCapture(event.pointerId);
+				}}
+				onPointerMove={drag}
+				onPointerUp={drag}
+				style={{ left: `${share}%` }}
+				tabIndex={0}
+			/>
 		</div>
 	);
 }

@@ -127,5 +127,5 @@ npm test
 # the app in a real browser (a Chromium at CHROMIUM_BIN), leaving screenshots in a folder:
 CHROMIUM_BIN=<chromium> COORDINATOR_SHOTS=<folder> npm run test:page
 # Also exercise an upgrade using a copy of an earlier release:
-CHROMIUM_BIN=<chromium> COORDINATOR_BEFORE=<absolute-checkout-with-dependencies> npm test
+CHROMIUM_BIN=<chromium> COORDINATOR_BEFORE=<plugin-folder> npm test
 ```

@@ -820,6 +820,7 @@ if (process.env.COORDINATOR_BEFORE)
 				await b.click("[data-coordinator-request] button[type=submit]");
 				await saidIn(world, tea.black, (text) => text.includes("2 g, three minutes"), "the question answered");
 			} finally {
+				await readRelease();
 				await rm(old, { recursive: true, force: true });
 			}
 		},

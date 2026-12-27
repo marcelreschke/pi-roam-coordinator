@@ -1,9 +1,9 @@
 // What the plugin's tests on a real server share: a copy of the plugin a test server loads, a coordinated workspace whose
 // coordinator and threads answer scripts on faux models, and its Coordinator, sessions and transcripts read as someone.
 
-import { cp, mkdir, mkdtemp, readdir } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	type AnyKind,
@@ -58,7 +58,16 @@ import { coordinatorPlugin } from "../plugin.ts";
 // Source-switch tests hold the same contract as the page served at each step.
 let active = CoordinatorKind;
 export async function readRelease(folder?: string) {
-	active = folder ? (await import(resolve(folder, "contract.ts"))).CoordinatorKind : CoordinatorKind;
+	active = CoordinatorKind;
+	if (!folder) return;
+	// Chord registers contracts per module instance. The old page's contract must use this test client's Chord.
+	const copy = await pluginCopy(folder);
+	try {
+		await symlink(join(ROOT, "node_modules"), join(copy, "node_modules"), "dir");
+		active = (await import(join(copy, "contract.ts"))).CoordinatorKind;
+	} finally {
+		await rm(copy, { recursive: true, force: true });
+	}
 }
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 

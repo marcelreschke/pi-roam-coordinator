@@ -38,7 +38,7 @@ export function CoordinatorSettings({
 	readOnly,
 }: ThingSettingsProps<typeof CoordinatorKind, typeof SETTINGS_READ>) {
 	const { t } = useMessages(messages);
-	const { goal, limit } = held.data;
+	const { goal, limit, repos } = held.data;
 	if (goal === null || limit === null)
 		return <RowNote data={{ "data-coordinator-settings": "" }}>{t("guestNote")}</RowNote>;
 	const configure = readOnly ? undefined : held.can.configure;
@@ -47,13 +47,16 @@ export function CoordinatorSettings({
 			<RowList data={{ "data-coordinator-settings": "" }}>
 				<TextRow empty={t("goalNone")} text={goal} whole />
 				<ValueRow label={t("limit")} value={`${limit}`} />
+				{repos.map((repo) => (
+					<ValueRow key={repo.name} label={repo.name} value={repo.folder} />
+				))}
 			</RowList>
 		);
 	return (
 		<Stack align="stretch" data-coordinator-settings="" gap="medium">
 			<GoalField configure={configure} goal={goal} />
 			<LimitPick configure={configure} limit={limit} />
-			<Folders workspace={workspace} repos={held.data.repos} configure={configure} />
+			<Folders workspace={workspace} repos={repos} configure={configure} />
 		</Stack>
 	);
 }

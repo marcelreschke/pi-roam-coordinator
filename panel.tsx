@@ -20,6 +20,7 @@ import {
 	useMessages,
 	useNarrowViewport,
 	usePageSlot,
+	useWatch,
 } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame, StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
 import { type ReactNode, useContext, useMemo } from "react";
@@ -38,7 +39,7 @@ import { type ThreadActs, ThreadHead } from "./thread-head.tsx";
 import type { ThreadsHeld } from "./threads-held.ts";
 
 /** What the app reads of the Coordinator. */
-export const COORDINATOR_READ = ["goal", "session", "threads", "repos"] as const;
+export const COORDINATOR_READ = ["goal", "session", "threads"] as const;
 
 /** The Coordinator as the app holds it. */
 export type CoordinatorHeld = Held<typeof CoordinatorKind.contract, typeof COORDINATOR_READ>;
@@ -80,17 +81,11 @@ export function Panel(props: PanelProps) {
 			return (
 				<Opened name={t("newThread")} to={THREADS} workspace={workspace}>
 					<div className={styles.start}>
-						{props.held.data.repos.length && props.held.can.configure ? (
-							<RepoStarts
-								held={props.held}
-								open={(session) => links.replace(...threadLink(embedded, session))}
-							/>
-						) : (
-							<StartComposer
-								onStarted={(session) => links.replace(...threadLink(embedded, session))}
-								place={workspace}
-							/>
-						)}
+						<RepoStarts
+							workspace={workspace}
+							held={props.held}
+							open={(session) => links.replace(...threadLink(embedded, session))}
+						/>
 					</div>
 				</Opened>
 			);
@@ -257,15 +252,26 @@ function OpenedThread({ workspace, held, session }: PanelProps & { readonly sess
 		</ThreadHead.Provider>
 	);
 }
-function RepoStarts({ held, open }: { held: CoordinatorHeld; open: (session: SessionId) => void }) {
+function RepoStarts({
+	workspace,
+	held,
+	open,
+}: {
+	workspace: WorkspaceId;
+	held: CoordinatorHeld;
+	open: (session: SessionId) => void;
+}) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const configure = held.can.configure;
-	if (!configure || !held.data.repos.length) return null;
+	const repos = useWatch(configure?.repos);
+	if (!configure) return <NotAvailable />;
+	if (!repos) return null;
+	if (!repos.length) return <StartComposer place={workspace} onStarted={open} />;
 	return (
 		<div className={styles.repoStarts}>
 			<span>{t("repoHint")}</span>
-			{held.data.repos.map((r, index) => (
+			{repos.map((r, index) => (
 				<Button
 					key={r.name}
 					data-open-repo={r.name}

@@ -197,7 +197,10 @@ describe("the app", () => {
 				const tools = "tools.konni__tasks__coordinator__";
 				const model = await modelAnswering(world, [
 					script(
-						`return await tools.pi__things__workspace__ask({question:"Which tea should we brew?",choices:["Green","Black"]});`,
+						`const {tasks}=await ${tools}list({});if(!tasks.some(t=>t.title==='Choose a tea'))throw Error('Missing task');
+ const {taskId}=await ${tools}create({title:'Prepare tasting cups'});
+ await ${tools}update({taskId,status:'inProgress'});
+ return await tools.pi__things__workspace__ask({question:"Which tea should we brew?",choices:["Green","Black"]});`,
 					),
 					"Waiting for your choice.",
 				]);
@@ -248,6 +251,7 @@ describe("the app", () => {
 				);
 				await b.click("[data-coordinator-tasks] aside button");
 				await b.wait(shown(input));
+				await b.wait(shown('input[aria-label="Prepare tasting cups"]'));
 				await b.click('input[aria-label="Check brewing times"]');
 				await b.wait(shown("[data-done=true]"));
 				await b.settled("[data-coordinator-tasks]");
@@ -299,6 +303,7 @@ describe("the app", () => {
 			await b.wait(shown('input[aria-label="Order mint"]'));
 			assert.doesNotMatch(await b.text("[data-coordinator-tasks]"), /Clean cups/);
 			await add("Buy ginger");
+			await b.wait(shown("[data-coordinator-screen] [data-composer]"));
 			await shot(b, "task-sharing");
 			await change(other);
 			await b.wait(shown('input[aria-label="Clean cups"]'));
@@ -835,7 +840,12 @@ async function shot(b: Browser, name: string): Promise<void> {
 	if (SHOTS === undefined) return;
 	await mkdir(SHOTS, { recursive: true });
 	// At twice its pixels, so an image stays sharp on a high-density screen.
-	const clip = await b.evaluate<object>("({ x: 0, y: 0, width: innerWidth, height: innerHeight, scale: 2 })");
+	// Do not include the owner name from the host in task previews.
+	const clip = await b.evaluate<object>(
+		name.startsWith("task-")
+			? "({ x: 0, y: 54, width: innerWidth, height: innerHeight-54, scale: 1 })"
+			: "({ x: 0, y: 0, width: innerWidth, height: innerHeight, scale: 2 })",
+	);
 	const { data } = (await b.call("Page.captureScreenshot", { format: "png", clip })) as { readonly data: string };
 	await writeFile(join(SHOTS, `${name}.png`), Buffer.from(data, "base64"));
 }

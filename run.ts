@@ -46,6 +46,10 @@ export type Said = Static<typeof Said>;
  */
 export const Run = obj({
 	run: int(),
+	first: opt(int()),
+	task: opt(int()),
+	pressure: opt(int()),
+	origin: opt(str()),
 	outcome: RunOutcome,
 	text: str(),
 	said: arr(Said),

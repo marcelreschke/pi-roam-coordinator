@@ -330,24 +330,30 @@ export default defineFacet((host, self) => {
 					);
 					const list = self.list("threads", [[store.threads.here, { coordinator }]], { first: NOTES_MAX });
 					const assignments = self.liveQuery(store.assignments.all, { coordinator }, { first: NOTES_MAX });
-					return self.derive([list.value, seen, assignments], ([{ rows, moreAfter }, sessions, assigned]) => {
-						const targetFor = targetsOf(assigned.rows);
-						const visible = new Set(sessions.split(" "));
-						return {
-							rows: rows
-								.filter(({ session }) => visible.has(session))
-								.map(
-									({ session, line, resolved, asking }): ThreadNote => ({
-										...targetFor(session),
-										session,
-										line,
-										resolved,
-										asking,
-									}),
-								),
-							moreAfter,
-						};
-					});
+					const watches = self.liveQuery(store.watches.all, { coordinator }, { first: NOTES_MAX });
+					return self.derive(
+						[list.value, seen, assignments, watches],
+						([{ rows, moreAfter }, sessions, assigned, observations]) => {
+							const pressure = new Map(observations.rows.map(({ session, state }) => [session, state.pressure]));
+							const targetFor = targetsOf(assigned.rows);
+							const visible = new Set(sessions.split(" "));
+							return {
+								rows: rows
+									.filter(({ session }) => visible.has(session))
+									.map(
+										({ session, line, resolved, asking }): ThreadNote => ({
+											...targetFor(session),
+											...((pressure.get(session) ?? 0) >= 80 ? { pressure: pressure.get(session)! } : {}),
+											session,
+											line,
+											resolved,
+											asking,
+										}),
+									),
+								moreAfter,
+							};
+						},
+					);
 				},
 				setGoal: ({ goal }, ctx) => store.set({ coordinator, goal }, ctx),
 				setLimit: async ({ limit }, ctx) => {

@@ -44,6 +44,7 @@ import {
 import { Stamp } from "./decision.ts";
 import { coordinatorPlugin } from "./plugin.ts";
 import { Question } from "./run.ts";
+import { Watch } from "./watch.ts";
 
 /** A Coordinator as stored: `session` is `""` until it is made (columns are never optional). */
 export const StoredCoordinator = obj({
@@ -219,10 +220,19 @@ const Numbers = coordinatorPlugin.table("question-numbers", {
 	key: ["session", "call"],
 	indexes: { by_number: ["session", "number"] },
 });
+const Watches = coordinatorPlugin.table("watches", {
+	version: 1,
+	columns: { ...OfThread, state: json(Watch, { version: 1 }) },
+	key: ["coordinator", "session"],
+	indexes: { by_session: ["session"] },
+});
+const Observation = obj({ ...OfThread, state: Watch });
 export const CoordinatorStore = coordinatorPlugin.local("store", {
 	version: 1,
 	params: {},
 	members: {
+		watches: queries(Observation, { all: One, one: obj(OfThread) }),
+		watch: method(Observation, nul()),
 		allocate: method(obj({ session: SessionId, call: str() }), Stamp),
 		numbers: queries(Stamp, { one: obj({ session: SessionId, number: int() }) }),
 		online: queries(obj({ ...OfThread, github: GitHubName }), { one: obj(OfThread) }),
@@ -262,6 +272,7 @@ export const CoordinatorStore = coordinatorPlugin.local("store", {
 			obj({
 				...OfThread,
 				...THREAD_CHANGES,
+				state: opt(Watch),
 				reports: arr(obj({ run: int(), at: EpochMs, outcome: Outcome, text: str(), said: str() })),
 			}),
 			nul(),
@@ -350,6 +361,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const coordinators = self.table(Coordinators);
 		const threads = self.table(Threads);
 		const online = self.table(Online);
+		const watches = self.table(Watches);
 		const assignments = self.table(Assignments);
 		const directories = self.table(Directories);
 		const kept = self.table(KeptBranch);
@@ -386,6 +398,23 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				{
 					one: ({ coordinator, session }: Of) =>
 						query(Online).where((row) => and(eq(row.coordinator, coordinator), eq(row.session, session))),
+				},
+			),
+			watch: (row, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(watches, row);
+					return null;
+				}, ctx),
+			watches: self.queries(
+				watches,
+				{ map: (row) => row, reads: ["coordinator", "session", "state"] },
+				{
+					all: ({ coordinator }: { coordinator: CoordinatorId }) =>
+						query(Watches)
+							.where((row) => eq(row.coordinator, coordinator))
+							.orderBy((row) => row.session, "desc"),
+					one: ({ coordinator, session }: Of) =>
+						query(Watches).where((row) => and(eq(row.coordinator, coordinator), eq(row.session, session))),
 				},
 			),
 			assignments: self.queries(
@@ -540,9 +569,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.put(threads, { ...(await threadRow(tx, { coordinator, session })), ...changes });
 					return null;
 				}, ctx),
-			record: ({ coordinator, session, reports: made, ...changes }, ctx) =>
+			record: ({ coordinator, session, reports: made, state, ...changes }, ctx) =>
 				self.tx(async (tx) => {
 					tx.put(threads, { ...(await threadRow(tx, { coordinator, session })), ...changes });
+					if (state) tx.put(watches, { coordinator, session, state });
 					for (const report of made) tx.put(reports, { coordinator, session, ...report });
 					return null;
 				}, ctx),
@@ -556,6 +586,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					// Each by its index `by_session`.
 					tx.updateWhere(coordinators, (row) => eq(row.session, session), { session: "" });
 					tx.deleteWhere(assignments, (row) => eq(row.session, session));
+					tx.deleteWhere(watches, (row) => eq(row.session, session));
 					tx.deleteWhere(online, (row) => eq(row.session, session));
 					tx.deleteWhere(numbers, (row) => eq(row.session, session));
 					tx.deleteWhere(threads, (row) => eq(row.session, session));
@@ -567,6 +598,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.deleteWhere(reports, (row) => eq(row.coordinator, coordinator));
 					tx.deleteWhere(threads, (row) => eq(row.coordinator, coordinator));
 					tx.deleteWhere(assignments, (row) => eq(row.coordinator, coordinator));
+					tx.deleteWhere(watches, (row) => eq(row.coordinator, coordinator));
 					tx.deleteWhere(online, (row) => eq(row.coordinator, coordinator));
 					tx.deleteWhere(kept, (row) => eq(row.coordinator, coordinator));
 					tx.delete(library, { coordinator });

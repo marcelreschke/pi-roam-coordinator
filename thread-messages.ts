@@ -9,14 +9,17 @@ import {
 	type FacetHost,
 	invalid,
 	type PiRoamPrincipal,
+	SessionRequests,
 	until,
 } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
-import type { Conversation, EntryId } from "@earendil-works/pi-roam/v1/worker";
+import { type Conversation, type EntryId, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import type { ThreadWords } from "./contract.ts";
 import { type Source, spokenIn, wholeOf } from "./history.ts";
 import { ThreadMessages } from "./own.ts";
+import { pulse, resume } from "./pulse.ts";
+import { quiet } from "./watch.ts";
 import { cut } from "./words.ts";
 
 /** How many messages one answer holds at most, and how much of each. */
@@ -30,11 +33,16 @@ const TEXT_PART = 50_000;
 const PAGE = 100;
 
 /** Serves `ThreadMessages` on a session's worker `host`; `whole` as `Source` has it. */
-export function serveThreadMessages(host: FacetHost<PiRoamPrincipal>, whole: Source["whole"]): void {
+export function serveThreadMessages(
+	host: FacetHost<PiRoamPrincipal>,
+	whole: Source["whole"],
+	pressure: () => number | undefined,
+): void {
 	host.serve(
 		ThreadMessages,
 		(_params, _principal, _admitted, self) => {
 			const harness = self.registry(SessionHarness);
+			const runtime = self.registry(WorkerRuntime);
 			const settings = self.registry(SessionSettings);
 			const main = async (ctx: Context): Promise<Conversation> => {
 				const open = (await until(harness, (value) => value !== undefined, ctx))!;
@@ -44,6 +52,21 @@ export function serveThreadMessages(host: FacetHost<PiRoamPrincipal>, whole: Sou
 				return found;
 			};
 			return {
+				pulse: async ({ confirm }, ctx) => {
+					// A question asked in this very run is not in the server's note until the run ends.
+					if (
+						confirm &&
+						(await runtime.value.host.root(async (root) => {
+							const requests = await root.get(SessionRequests, { session: _params.session });
+							return (await requests.page({ closed: false, limit: 1 }, root)).rows.length > 0;
+						}, ctx))
+					)
+						return quiet;
+					const result = await pulse(await main(ctx), ctx);
+					const value = pressure();
+					return value === undefined ? result : { ...result, pressure: value };
+				},
+				resume: async ({ task, origin }, ctx) => resume(await main(ctx), task, origin, ctx),
 				since: async ({ after }, ctx) => messagesAfter(await main(ctx), after ?? 0, whole, ctx),
 				text: async ({ entry, from = 0 }, ctx) => {
 					const [found] = await entriesFrom(await main(ctx), entry, 1, ctx);

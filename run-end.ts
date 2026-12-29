@@ -13,6 +13,7 @@ import {
 import { chord, type EntryId, type EntryRecord, type GenerationHooks } from "@earendil-works/pi-roam/v1/worker";
 import { Decision } from "./decision.ts";
 import { readRun, type Source, saidAt } from "./history.ts";
+import { measurement } from "./pulse.ts";
 import type { Run } from "./run.ts";
 
 type OnRunEnd = GenerationHooks["onRunEnd"];
@@ -42,9 +43,20 @@ export async function runEnded(end: End, api: Api, whole: Source["whole"], conte
 			const row = await requests.read({ request: request as RequestId }, ctx);
 			return row.type === Decision.name || row.type === Question.name;
 		}, context);
-	const { text, ...read } = await readRun(await entriesOf(first, last, api, context), { back, whole, isQuestion });
+	const entries = await entriesOf(first, last, api, context);
+	const answer = entries.findLast((e) => e.model?.[0]?.role === "assistant")?.model?.[0];
+	const { text, ...read } = await readRun(entries, { back, whole, isQuestion });
 	const before = await lastSaidBefore(first, back);
-	return { ...read, ...outcomeOf(end, text), run: last, endedAt, before };
+	return {
+		...read,
+		first,
+		task: end.taskId,
+		...(answer?.role === "assistant" ? measurement(answer, api.models) : {}),
+		...outcomeOf(end, text),
+		run: last,
+		endedAt,
+		before,
+	};
 }
 
 /** How it ended, with its answer or what failed. */

@@ -36,6 +36,7 @@ import { COORDINATOR_SWITCHES, CoordinatedWorkspace, CoordinatorKind, Coordinato
 import { makeTool } from "./make-tool.ts";
 import { coordinatorPlugin } from "./plugin.ts";
 import { coordinatorText, privateText, threadText } from "./prompts.ts";
+import { measurement } from "./pulse.ts";
 import { runEnded } from "./run-end.ts";
 import { TaskMention } from "./task-remote.ts";
 import { taskTools } from "./task-tools.ts";
@@ -44,6 +45,19 @@ import { coordinatorTools, decisionTools, noteTool } from "./tools.ts";
 import { Turns } from "./turns.ts";
 
 type HeldCoordinator = HeldThing<typeof CoordinatorKind>;
+
+const bounded = hook(ToolTask, {
+	beforeTool: (call) => {
+		if (call.name === "bash" || call.name === "powershell") {
+			const { timeout } = call.arguments;
+			if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout <= 0)
+				return {
+					block: "Coordinator thread: set timeout in seconds (a positive number) on each shell call, including calls inside Code Mode.",
+				};
+		}
+		return undefined;
+	},
+});
 
 /** The namespace of the tool making a coordinator: its workspace kind's agent form. */
 const COORDINATORS = {
@@ -78,7 +92,8 @@ export default defineFacet((host, self) => {
 		for (const oldest of questions.keys()) if (questions.size > QUESTIONS_MAX) questions.delete(oldest);
 	};
 	const whole = (call: string) => questions.get(call);
-	serveThreadMessages(host, whole);
+	let pressure: number | undefined;
+	serveThreadMessages(host, whole, () => pressure);
 	const asked = hook(ToolTask, {
 		beforeTool: (call) => {
 			if (call.name !== ASK) return undefined;
@@ -108,7 +123,16 @@ export default defineFacet((host, self) => {
 			const held = things.at(-1);
 			return held === undefined || held.depth !== 1
 				? {}
-				: partOf(held, objects, asked, ending(held, objects, whole, turns), available, remember);
+				: partOf(
+						held,
+						objects,
+						asked,
+						ending(held, objects, whole, turns, (value) => {
+							pressure = value;
+						}),
+						available,
+						remember,
+					);
 		});
 	});
 });
@@ -164,7 +188,7 @@ function partOf(
 					"The workspace's coordinator: ask a person for a decision, read their answer, note where your work stands.",
 				tools: [noteTool(held.thing), ...decisionTools(held.thing, remember)],
 				prompt: [sectionOf(held, objects)],
-				hooks: [asked, ending],
+				hooks: [bounded, asked, ending],
 			};
 	}
 }
@@ -209,16 +233,26 @@ function ending(
 	objects: SessionObjects,
 	whole: (call: string) => string | undefined,
 	turns: Turns,
+	measured: (value: number | undefined) => void,
 ): Hook {
+	let latest: { task: number; usage: ReturnType<typeof measurement> } | undefined;
 	return hook(GenerationTask, {
+		afterResponse: async (message, api, context) => {
+			if (!isMain(api.conversationId, objects)) return;
+			const usage = measurement(message, api.models, (await api.agent(context)).model);
+			latest = { task: api.taskId, usage };
+			measured(usage.pressure);
+		},
 		onRunEnd: async (end, api, context) => {
 			if (!isMain(api.conversationId, objects)) return;
+			const current = latest?.task === end.taskId ? latest.usage : {};
 			const reading = runEnded(end, api, whole, context);
 			await turns.in("ended", async () => {
 				const run = await reading;
 				if (run === undefined) return;
 				await chord(
-					async (ctx) => (await getThingWith(CoordinatorKind, held.thing, "report", ctx)).ended(run, ctx),
+					async (ctx) =>
+						(await getThingWith(CoordinatorKind, held.thing, "report", ctx)).ended({ ...run, ...current }, ctx),
 					context,
 				);
 			});

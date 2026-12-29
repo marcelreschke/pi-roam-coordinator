@@ -192,7 +192,7 @@ describe("a thread with a worktree", () => {
 	it("works in the threads' folder of its own checkout, on a branch from HEAD, and is told so", async () => {
 		const tea = await coordinatorIn(join(repository, "web"));
 		const command = "pwd; git branch --show-current; cat page.txt";
-		const { thread, worktree } = await started(tea, {}, [callAnswer("bash", { command }), "Fixed."]);
+		const { thread, worktree } = await started(tea, {}, [callAnswer("bash", { timeout: 90, command }), "Fixed."]);
 		const top = join(checkoutRoot(), "fix-login");
 		assert.deepEqual(worktree, { folder: top, branch: "coordinator/fix-login", base: "refs/heads/main" });
 		const said = await saidIn(world, thread, (text) => text.includes("Fixed."), "the thread's answer");
@@ -249,7 +249,7 @@ describe("a thread with a worktree", () => {
 
 	it("is refused at the limit before anything is made", async () => {
 		const tea = await coordinatorIn(repository, 1);
-		await started(tea, { name: "first" }, [callAnswer("bash", { command: "sleep 20" }), "Slept."]);
+		await started(tea, { name: "first" }, [callAnswer("bash", { timeout: 90, command: "sleep 20" }), "Slept."]);
 		await assert.rejects(started(tea, { name: "second" }), /as many threads work here/);
 		assert.deepEqual(left(), { branches: "coordinator/first", folders: 2 });
 	});
@@ -319,7 +319,7 @@ describe("a thread with a worktree", () => {
 		await assert.rejects(started(tea, {}), /clone/i);
 		assert.deepEqual(await names(tea), ["Coordinator"]);
 		const { thread } = await started(tea, undefined, [
-			callAnswer("bash", { command: "test ! -e web/page.txt && echo EMPTY" }),
+			callAnswer("bash", { timeout: 90, command: "test ! -e web/page.txt && echo EMPTY" }),
 			"Finished.",
 		]);
 		const said = await saidIn(world, thread, (t) => t.includes("Finished."), "answer");
@@ -365,7 +365,10 @@ describe("a thread with a worktree", () => {
 			list.repos.map((r) => r.name),
 			["Hub", "Shop"],
 		);
-		const model = await modelAnswering(world, [callAnswer("bash", { command: "pwd; cat web/page.txt" }), "Printed."]);
+		const model = await modelAnswering(world, [
+			callAnswer("bash", { timeout: 90, command: "pwd; cat web/page.txt" }),
+			"Printed.",
+		]);
 		const start = (repo: string) =>
 			asAgents(world, tea, tea.session, (ref, ctx) =>
 				ref.start({ title: "Read", brief: "Print", repo, model }, ctx),
@@ -462,7 +465,7 @@ describe("a thread with a worktree", () => {
 			["scratch", "scratch-2"],
 		);
 		const model = await modelAnswering(world, [
-			callAnswer("bash", { command: "test ! -e web/page.txt && echo EMPTY" }),
+			callAnswer("bash", { timeout: 90, command: "test ! -e web/page.txt && echo EMPTY" }),
 			"Finished.",
 		]);
 		const { thread } = await asAgents(world, tea, tea.session, (ref, ctx) =>

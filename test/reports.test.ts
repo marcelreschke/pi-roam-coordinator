@@ -3,7 +3,7 @@
 // elsewhere; with what people said, whole. And what holds a start back, and what follows. One server per case.
 
 import assert from "node:assert/strict";
-import { appendFile } from "node:fs/promises";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
@@ -113,7 +113,7 @@ async function reportsHeard(tea: Tea): Promise<number> {
 }
 
 /** A thread that works for three seconds, long enough for something to happen meanwhile, then answers. */
-const WORKING = [callAnswer("bash", { command: "sleep 3" }), "The note is written."];
+const WORKING = [callAnswer("bash", { timeout: 90, command: "sleep 3" }), "The note is written."];
 
 /** The workspace with its thread "Green tea" at work. */
 async function atWork(): Promise<{ readonly tea: Tea; readonly thread: SessionId }> {
@@ -296,7 +296,10 @@ describe("a report", () => {
 
 	it("is kept through a Stop of the coordinator it waited for", async () => {
 		const threads = await modelAnswering(world, ["The note is written."]);
-		const tea = await coordinatorAnswering(world, [callAnswer("bash", { command: "sleep 60" }), "Heard."]);
+		const tea = await coordinatorAnswering(world, [
+			callAnswer("bash", { timeout: 90, command: "sleep 60" }),
+			"Heard.",
+		]);
 		await say(world, tea.session, "Work a while");
 		await saidIn(world, tea.session, (text) => text.includes("sleep 60"), "the coordinator at work");
 		const thread = await newSession(world, tea.place, "Green tea", { model: threads });
@@ -437,7 +440,11 @@ describe("what happened unseen", () => {
 	});
 
 	it("never takes an answer to a person for the result of work that was stopped", async () => {
-		const model = await modelAnswering(world, [callAnswer("bash", { command: "sleep 60" }), "x", "Only to you."]);
+		const model = await modelAnswering(world, [
+			callAnswer("bash", { timeout: 90, command: "sleep 60" }),
+			"x",
+			"Only to you.",
+		]);
 		const tea = await coordinatorAnswering(world, ["Heard."]);
 		const thread = await newSession(world, tea.place, "Green tea", { model });
 		await tellAs(tea, thread, "Write the note");
@@ -611,7 +618,10 @@ describe("what happened unseen", () => {
 
 describe("the limit", () => {
 	it("counts a thread it started that someone made Private, and says when there is room", async () => {
-		const threads = await modelAnswering(world, [callAnswer("bash", { command: "sleep 8" }), "The note is written."]);
+		const threads = await modelAnswering(world, [
+			callAnswer("bash", { timeout: 90, command: "sleep 8" }),
+			"The note is written.",
+		]);
 		const other = await modelAnswering(world, ["Other done."]);
 		const tea = await coordinatorAnswering(world, [
 			starting("Green tea", threads),
@@ -636,7 +646,7 @@ describe("the limit", () => {
 	});
 
 	it("says why there is room when the thread that held it was stopped", async () => {
-		const threads = await modelAnswering(world, [callAnswer("bash", { command: "sleep 60" })]);
+		const threads = await modelAnswering(world, [callAnswer("bash", { timeout: 90, command: "sleep 60" })]);
 		const tea = await coordinatorAnswering(world, [
 			starting("Green tea", threads),
 			"Started.",
@@ -658,7 +668,7 @@ describe("the limit", () => {
 	});
 
 	it("still says that there is room after a report that made none", async () => {
-		const slow = await modelAnswering(world, [callAnswer("bash", { command: "sleep 60" })]);
+		const slow = await modelAnswering(world, [callAnswer("bash", { timeout: 90, command: "sleep 60" })]);
 		const quick = await modelAnswering(world, ["Aside done."]);
 		const tea = await coordinatorAnswering(world, [
 			starting("Green tea", slow),
@@ -684,7 +694,7 @@ describe("the limit", () => {
 	});
 
 	it("still says that there is room after a word to a thread at work", async () => {
-		const slow = await modelAnswering(world, [callAnswer("bash", { command: "sleep 60" })]);
+		const slow = await modelAnswering(world, [callAnswer("bash", { timeout: 90, command: "sleep 60" })]);
 		const tea = await coordinatorAnswering(world, ["Good to know."]);
 		await coordinating(world, world.owner, tea, (ref, ctx) =>
 			withTicks(ref, "configure")!.setLimit({ limit: 1 }, ctx),
@@ -707,7 +717,10 @@ describe("the limit", () => {
 			withTicks(ref, "configure")!.setLimit({ limit: 1 }, ctx),
 		);
 		// Work that outlasts the moment a start waits for room.
-		const slow = await modelAnswering(world, [callAnswer("bash", { command: "sleep 8" }), "The note is written."]);
+		const slow = await modelAnswering(world, [
+			callAnswer("bash", { timeout: 90, command: "sleep 8" }),
+			"The note is written.",
+		]);
 		const thread = await newSession(world, tea.place, "Green tea", { model: slow });
 		await giveTo(thread);
 		await saidIn(world, thread, (text) => text.includes("sleep 8"), "the thread at work");
@@ -722,7 +735,7 @@ describe("the limit", () => {
 	});
 
 	it("counts a thread whose own agent is done while a subagent of its still works", async () => {
-		const helper = await modelAnswering(world, [callAnswer("bash", { command: "sleep 9" }), "Helped."]);
+		const helper = await modelAnswering(world, [callAnswer("bash", { timeout: 90, command: "sleep 9" }), "Helped."]);
 		const spawn = `return await tools.pi__subagents__tools__spawn({ name: 'helper', task: 'Help', model: ${JSON.stringify(helper)} });`;
 		const threads = await modelAnswering(world, [script(spawn), "The helper is at it.", "The note is written."]);
 		const other = await modelAnswering(world, ["Other done."]);
@@ -824,4 +837,93 @@ it("tells a guest of one thread neither what the work is for nor how much of it 
 		});
 	assert.deepEqual(await goalOf(guest), { goal: null, limit: null });
 	assert.deepEqual(await goalOf(member), { goal: "Secret tea", limit: FIRST_LIMIT });
+});
+
+it("requires a shell timeout directly and inside Code Mode only in threads", async () => {
+	const threads = await modelAnswering(world, [
+		callAnswer("bash", { command: "echo direct" }),
+		script('return await tools.bash({command:"echo nested"})'),
+		script('return await tools.bash({command:"echo bounded",timeout:5})'),
+		"Finished.",
+	]);
+	const tea = await coordinatorAnswering(world, [
+		callAnswer("bash", { command: "echo allowed" }),
+		starting("Green tea", threads),
+		"Started.",
+		"Heard.",
+	]);
+	await say(world, tea.session, "Write a note");
+	const thread = await threadNamed(tea, "Green tea");
+	const text = await saidIn(world, thread, (t) => t.includes("assistant: Finished."), "the answer");
+	assert.equal(text.split("set timeout in seconds").length - 1, 2, text);
+	assert.match(text, /bounded/);
+	assert.doesNotMatch(await saidIn(world, tea.session, () => true, "start"), /set timeout in seconds/);
+});
+
+it("checks live output before warning once, also after a fresh sweep", async () => {
+	const { tea, thread } = await atWork();
+	const stale = async () => {
+		const looks = freshLooks();
+		await eventually(async () => {
+			await sweeping(looks);
+			return looks.samples?.has(thread) === true;
+		}, "live thread");
+		const sample = looks.samples!.get(thread)!;
+		sample.since -= 20 * 60_000;
+		await sweeping(looks);
+	};
+	await stale();
+	await stale();
+	const text = await saidIn(world, tea.session, (t) => t.includes("no visible progress"), "warning");
+	assert.equal(text.split("no visible progress").length - 1, 1, text);
+	assert.match(text, /sleep 3/);
+	await answeredBy(thread);
+	await saidIn(world, tea.session, (t) => t.includes("finished a run"), "normal report");
+});
+
+it("continues a failed network run without repeating the brief", async () => {
+	// Turn a faux response into a terminal transport failure in the test worker only.
+	const file = join(plugin, "worker.ts");
+	const source = await readFile(file, "utf8");
+	await writeFile(
+		file,
+		source.replace(
+			/(afterResponse:[^{]+\{)/,
+			`$1
+ if(message.content[0]?.text==='Lost link.'){message.usage.totalTokens=102400;message.stopReason='error';message.errorMessage='network unreachable'}
+ `,
+		),
+	);
+	await world.t.apply(context);
+	const threads = await modelAnswering(world, ["Lost link.", "Recovered."]);
+	const tea = await coordinatorAnswering(world, [starting("Green tea", threads), "Started.", "Heard."]);
+	await say(world, tea.session, "Write a note");
+	const thread = await threadNamed(tea, "Green tea");
+	const state = () =>
+		world.t.host.root(
+			async (ctx) =>
+				(
+					await (
+						await ctx.get(CoordinatorStore, {})
+					).watches.one.page({ coordinator: tea.coordinator, session: thread }, 1, ctx)
+				).items[0]?.state,
+			context,
+		);
+	await eventually(async () => !!(await state())?.failure, "pending retry");
+	await sweeping();
+	assert.ok((await state())?.failure);
+	await agedSweep();
+	const heard = await saidIn(
+		world,
+		tea.session,
+		(t) => t.includes("model_error: network unreachable"),
+		"second failure",
+	);
+	await agedSweep();
+	assert.equal((await state())?.failure, 0);
+	assert.equal((await state())?.pressure, 80);
+	assert.equal(heard.split("model_error: network unreachable").length - 1, 1);
+	const transcript = await saidIn(world, thread, () => true, "the retry");
+	assert.equal(transcript.split("Lost link.").length - 1, 2);
+	assert.equal(transcript.split("Write the note.").length - 1, 1);
 });

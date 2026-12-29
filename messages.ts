@@ -185,6 +185,7 @@ export const messages = coordinatorPlugin.messages({
 			"This takes longer than it should. If it stays like this, Plugins says what is wrong with the Coordinator.",
 		closeThread: "Back to the threads",
 		all: "All coordinators",
+		contextUsed: (n: number) => `Context ${n}% full`,
 		waitsForAnswer: "Waits for an answer",
 		noneShared: "A coordinator someone shares with you shows here. A single thread shared with you is in Coding.",
 		openCoding: "Open Coding",
@@ -379,6 +380,7 @@ export const messages = coordinatorPlugin.messages({
 		loadingLong: "Das dauert länger, als es sollte. Bleibt es so, steht unter Plugins, was dem Koordinator fehlt.",
 		closeThread: "Zurück zu den Threads",
 		all: "Alle Koordinatoren",
+		contextUsed: (n: number) => `Kontext zu ${n} % belegt`,
 		waitsForAnswer: "Wartet auf eine Antwort",
 		noneShared:
 			"Ein Koordinator, den jemand mit dir teilt, erscheint hier. Ein einzelner Thread, der mit dir geteilt ist, steht in Coding.",

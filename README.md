@@ -53,6 +53,15 @@ app's own list keeps you in that app. Existing coordinators need no change to th
   but the next report says what people wrote and answered there.
   A report comes once per run and waits while it can't be told: the coordinator's session is archived or elsewhere, or
   the thread is Private.
+- **Thread checks:** Each Bash or PowerShell call in a shared thread needs a positive `timeout` in seconds,
+  also inside Code Mode. Once a minute the coordinator checks the main run. After 20 minutes without a change
+  in the transcript, model response or tool activity, it gets one warning with the command and elapsed time.
+  The check does not stop anything. CPU use is not visible: check a silent command before intervening.
+  Parked calls and open questions do not trigger warnings. A restart starts a new observation period.
+- **Recovery:** After a network failure, the next check at least 15 seconds later tries to continue the run once.
+  For HTTP providers it waits until the provider's socket is reachable. If no endpoint is known, the continuation
+  itself is the one attempt. Authentication and billing errors go straight to the coordinator. These checks follow
+  Pi's own request retries. At 80% of the model's context window, Threads shows the last reported percentage.
 - **The limit:** how many threads work at once (4 at first) is kept by the server. Every working thread counts, one with
   a busy subagent too, but only what the coordinator starts or wakes is held back; what people start or write to always
   runs. Refused for want of room, the coordinator is told once there is some. The line under the name opens the limit

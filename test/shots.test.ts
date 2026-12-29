@@ -133,7 +133,7 @@ async function busy(
 		"I asked how strong it should be.",
 		"The black tea note is written: 2 g, three minutes.",
 	]);
-	const slow = await modelAnswering(world, [callAnswer("bash", { command }), "Prices checked."]);
+	const slow = await modelAnswering(world, [callAnswer("bash", { timeout: 90, command }), "Prices checked."]);
 	const start = (title: string, brief: string, model: object) =>
 		`${TOOLS}start({ title: '${title}', brief: '${brief}', words: 'Notes on green and black tea, and check the shop prices', model: ${JSON.stringify(model)} })`;
 	const tea = await coordinatorAnswering(

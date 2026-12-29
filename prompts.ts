@@ -93,6 +93,7 @@ ${goalText(goal)}
 - For a GitHub-only repo in scratch, ask for a clone before changing code.
 - Use the worktree assigned in your brief. Only if none was assigned, make your own before changing code in git.
 - You may work on any machine your session may use: move yourself with pi__sessions__session__configure (\`location\`).
+- Set timeout (positive seconds) on each bash or powershell call, also inside Code Mode.
 - Long work: say where it stands with ${toolName("note")} at its milestones.`;
 }
 

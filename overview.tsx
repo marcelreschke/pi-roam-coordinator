@@ -175,6 +175,7 @@ function Row({
 							</span>
 						) : null}
 					</span>
+					{thread.pressure ? <span className={styles.repoLabel}>{t("contextUsed", thread.pressure)}</span> : null}
 					{thread.target ? (
 						<span className={styles.repoLabel} title={thread.target.checkout?.folder ?? thread.target.source}>
 							{thread.target.name}

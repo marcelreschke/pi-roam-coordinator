@@ -82,6 +82,7 @@ export const Target = obj({
 });
 export type Target = Static<typeof Target>;
 export const ThreadNote = obj({
+	pressure: opt(int()),
 	target: opt(Target),
 	session: SessionId,
 	line: str(),

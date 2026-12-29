@@ -269,7 +269,7 @@ describe("a coordinated workspace", () => {
 	});
 
 	it("holds the limit, also for two starts at once, and starts the next one when a report makes room", async () => {
-		const slow = await modelAnswering(world, [callAnswer("bash", { command: "sleep 5" }), "Slept."]);
+		const slow = await modelAnswering(world, [callAnswer("bash", { timeout: 90, command: "sleep 5" }), "Slept."]);
 		const both =
 			`const starts = ['One', 'Two'].map((title) => ${TOOLS}start({ title, brief: 'Do it', model: ${JSON.stringify(slow)} }));\n` +
 			"const done = await Promise.allSettled(starts);\n" +
@@ -451,8 +451,12 @@ describe("a coordinated workspace", () => {
 	});
 
 	it("lets a person write into a thread at work, stop it and change its model; a stop is nobody's report", async () => {
-		const slow = callAnswer("bash", { command: "sleep 3" });
-		const threads = await modelAnswering(world, [slow, "Steered.", callAnswer("bash", { command: "sleep 60" })]);
+		const slow = callAnswer("bash", { timeout: 90, command: "sleep 3" });
+		const threads = await modelAnswering(world, [
+			slow,
+			"Steered.",
+			callAnswer("bash", { timeout: 90, command: "sleep 60" }),
+		]);
 		const tea = await coordinatorAnswering(world, [starting("Green tea", threads), "Started.", "Heard."]);
 		const ann = await person(world.t, { name: "Ann", in: [tea.place], role: "editor" }, context);
 		await say(world, tea.session, "Write the note");

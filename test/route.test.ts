@@ -29,6 +29,8 @@ describe("the piece", () => {
 			{ kind: "standalone" },
 			{ kind: "thread", session: thread },
 			{ kind: "threads" },
+			{ kind: "tasks" },
+			{ kind: "tasks", task: thread },
 			{ kind: "context" },
 			{ kind: "new" },
 			{ kind: "settings" },

@@ -36,6 +36,7 @@ import { Overview } from "./overview.tsx";
 import { ResultGrid, ResultView, useResults } from "./result-grid.tsx";
 import { type AppRoute, appRoute, CHAT, panelPiece, type Route, type Shown } from "./route.ts";
 import { ClosedThread } from "./slots.ts";
+import { TaskTab } from "./task-tab.tsx";
 import { type ThreadActs, ThreadHead } from "./thread-head.tsx";
 import type { ThreadsHeld } from "./threads-held.ts";
 
@@ -50,6 +51,7 @@ export type PanelProps = {
 	readonly workspace: WorkspaceId;
 	readonly held: CoordinatorHeld;
 	readonly threads: ThreadsHeld;
+	readonly tasks: boolean;
 	readonly shown: Shown;
 	readonly route: Route;
 };
@@ -65,11 +67,14 @@ export function Panel(props: PanelProps) {
 		!narrow &&
 		(shown.kind === "chat" ||
 			shown.kind === "threads" ||
+			shown.kind === "tasks" ||
 			shown.kind === "context" ||
 			(route.value.kind === "result" && shown.kind === "target"))
 	)
 		return <ResultGrid {...props} />;
 	switch (shown.kind) {
+		case "tasks":
+			return props.tasks ? <TaskTab {...props} /> : <NotAvailable />;
 		case "chat":
 		case "threads":
 		case "context":
@@ -127,7 +132,7 @@ const THREADS: AppRoute = { kind: "threads" };
 const CONTEXT: AppRoute = { kind: "context" };
 
 /** A tab: the chat (on a phone), the threads with how many wait for the reader, what was made. */
-export type TabName = "chat" | "threads" | "context";
+export type TabName = "chat" | "threads" | "context" | "tasks";
 
 /** The tabs, each a step of its own, and New thread at their end for someone who may start one. */
 export function PanelTabs({

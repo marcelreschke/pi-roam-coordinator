@@ -37,7 +37,7 @@ export const ResultTabs = web.pageSlot<PaneNode>("results", {
 			if (
 				ids.includes("threads") &&
 				ids.includes("context") &&
-				ids.every((id) => id === "threads" || id === "context" || thingOf(id) !== undefined)
+				ids.every((id) => id === "threads" || id === "context" || id === "tasks" || thingOf(id) !== undefined)
 			)
 				return tree;
 		},

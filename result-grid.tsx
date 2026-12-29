@@ -37,6 +37,9 @@ import type { PanelProps } from "./panel.tsx";
 import { type AppRoute, appRoute } from "./route.ts";
 import { paneOf, ResultTabs, thingOf } from "./slots.ts";
 
+import { TaskTab } from "./task-tab.tsx";
+
+const TASKS = "tasks" as PaneId;
 const THREADS = "threads" as PaneId;
 const CONTEXT = "context" as PaneId;
 
@@ -62,8 +65,22 @@ export function ResultGrid(props: PanelProps) {
 	const icon = useKindIcon();
 	const [saved, save] = usePageSlot(ResultTabs, workspace);
 	const result = route.value.kind === "result" ? route.value : undefined;
-	const focused = result ? paneOf(result.thing) : shown.kind === "context" ? CONTEXT : THREADS;
-	const tree = groupOf(saved, focused)?.active === focused ? saved : openPane(saved, focused);
+	const withTasks = !!groupOf(saved, TASKS);
+	let available = saved;
+	if (props.tasks && !withTasks) {
+		const group = groupOf(saved, CONTEXT)!;
+		const before = group.tabs[group.tabs.indexOf(CONTEXT) + 1] ?? null;
+		available = applyPaneEdit(openPane(saved, TASKS), {
+			kind: "move",
+			pane: TASKS,
+			paneGroup: group.paneGroup,
+			before,
+		});
+		for (const old of groupsOf(saved)) if (old.active) available = activatePane(available, old.active);
+	} else if (!props.tasks && withTasks) available = closePanes(saved, [TASKS], undefined).tree;
+	const focused =
+		shown.kind === "tasks" ? TASKS : result ? paneOf(result.thing) : shown.kind === "context" ? CONTEXT : THREADS;
+	const tree = groupOf(available, focused)?.active === focused ? available : openPane(available, focused);
 	const ids = panesOf(tree).flatMap((id) => thingOf(id) ?? []);
 	const { rows, loading } = useResults(props, ids);
 	const waiting = threads.kind === "ready" ? threads.groups.get("waiting")!.length : 0;
@@ -93,6 +110,19 @@ export function ResultGrid(props: PanelProps) {
 		[THREADS, { kind: "threads" }],
 		[CONTEXT, { kind: "context" }],
 	]);
+	if (props.tasks) {
+		routes.set(TASKS, { kind: "tasks" });
+		panes.push({
+			pane: TASKS,
+			title: t("tasks"),
+			closable: false,
+			content: (
+				<div className={styles.body}>
+					<TaskTab {...props} />
+				</div>
+			),
+		});
+	}
 	for (const row of rows) {
 		const thing = row.thing;
 		const pane = paneOf(thing);

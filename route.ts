@@ -20,6 +20,7 @@ export type AppRoute =
 	| { readonly kind: "chat" }
 	| { readonly kind: "threads" }
 	| { readonly kind: "context" }
+	| { readonly kind: "tasks"; readonly task?: string }
 	| { readonly kind: "new" }
 	| { readonly kind: "settings" };
 
@@ -35,6 +36,13 @@ export const SETTINGS: AppRoute = { kind: "settings" };
 export const appRoute: RouteShape<AppRoute> = {
 	parse: (segments) => {
 		const [first] = segments;
+		if (
+			first === "~tasks" &&
+			segments.length === 2 &&
+			segments[1] &&
+			checkValue(WorkspaceId, segments[1]) === undefined
+		)
+			return { value: { kind: "tasks", task: segments[1] }, inner: [] };
 		if (first === "~result") {
 			const [, workspace, thing, ...inner] = segments;
 			if (
@@ -57,18 +65,21 @@ export const appRoute: RouteShape<AppRoute> = {
 		return { value: CHAT, inner: segments };
 	},
 	format: (value) =>
-		value.kind === "result"
-			? ["~result", value.workspace, value.thing]
-			: value.kind === "thread"
-				? ["~thread", value.session]
-				: value.kind === "chat"
-					? []
-					: [`~${value.kind}`],
+		value.kind === "tasks" && value.task
+			? ["~tasks", value.task]
+			: value.kind === "result"
+				? ["~result", value.workspace, value.thing]
+				: value.kind === "thread"
+					? ["~thread", value.session]
+					: value.kind === "chat"
+						? []
+						: [`~${value.kind}`],
 };
 
 const KINDS = {
 	"~standalone": "standalone",
 	"~startThread": "new",
+	"~tasks": "tasks",
 	"~threads": "threads",
 	"~context": "context",
 	"~new": "new",
@@ -90,6 +101,7 @@ export type Shown =
 	| { readonly kind: "chat" }
 	| { readonly kind: "threads" }
 	| { readonly kind: "context" }
+	| { readonly kind: "tasks"; readonly task?: string }
 	| { readonly kind: "new" }
 	| { readonly kind: "thread"; readonly session: SessionId }
 	| { readonly kind: "target"; readonly target: Extract<Target, { readonly kind: "workspace" | "thing" }> };

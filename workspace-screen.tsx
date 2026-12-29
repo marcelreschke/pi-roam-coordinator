@@ -38,6 +38,7 @@ import { messages } from "./messages.ts";
 import { COORDINATOR_READ, type CoordinatorHeld, Panel, PanelTabs } from "./panel.tsx";
 import { ShownResults } from "./result-grid.tsx";
 import { CHAT, type Focus, panelPiece, type Route, type Shown, STANDALONE, shownAt } from "./route.ts";
+import { useTasksEnabled } from "./task-tab.tsx";
 import { useThreads } from "./threads-held.ts";
 
 /** What the screen takes: the workspace, what its address names (`focus`, `target`) and the app's piece. */
@@ -96,7 +97,10 @@ function Ready({
 			? undefined
 			: links.href({ kind: "thing", workspace, thing: coordinator }, { kind: "settings" });
 	const title = <Title goal={held.data.goal ?? ""} name={name} settings={settings} workspace={workspace} />;
-	const panel = <Panel held={held} route={route} shown={shown} threads={threads} workspace={workspace} />;
+	const tasks = useTasksEnabled();
+	const panel = (
+		<Panel tasks={tasks} held={held} route={route} shown={shown} threads={threads} workspace={workspace} />
+	);
 	const chat = (
 		<ChatThreads.Provider value={threads.kind === "ready" ? threads.sessions : undefined}>
 			<Chat held={held} route={route} />
@@ -132,7 +136,7 @@ function Ready({
 		<div className={styles.screen} data-coordinator-screen={workspace}>
 			{title}
 			<Tabs.Root className={styles.phone} value={shown.kind}>
-				<PanelTabs tabs={PHONE_TABS} waiting={waiting} workspace={workspace} />
+				<PanelTabs tabs={tasks ? [...PHONE_TABS, "tasks"] : PHONE_TABS} waiting={waiting} workspace={workspace} />
 				{/* One panel, its content the tab's: a panel per tab lingers a frame beside the next, which jumps. */}
 				<Tabs.Panel className={shown.kind === "chat" ? styles.chat : styles.body} value={shown.kind}>
 					{shown.kind === "chat" && fresh ? <FirstWords /> : null}
@@ -212,7 +216,7 @@ const PHONE_TABS = ["chat", "threads", "context"] as const;
 
 /** Whether `shown` is one of a phone's tabs; anything else fills the screen. */
 function isTab(shown: Shown): boolean {
-	return shown.kind === "chat" || shown.kind === "threads" || shown.kind === "context";
+	return shown.kind === "chat" || shown.kind === "threads" || shown.kind === "context" || shown.kind === "tasks";
 }
 
 /** The chat with the coordinator: its session's own view, without a session's header and side views. */

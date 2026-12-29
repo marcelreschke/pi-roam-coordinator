@@ -43,3 +43,7 @@ export const ResultTabs = web.pageSlot<PaneNode>("results", {
 		},
 	},
 });
+export const TaskDraft = web.pageSlot<string>("task-draft", {
+	initial: "",
+	stored: { version: 1, parse: (s) => (typeof s === "string" && s.length <= 500 ? s : undefined), evict: "last" },
+});

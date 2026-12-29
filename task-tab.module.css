@@ -1,0 +1,119 @@
+.tab {
+	container-type: inline-size;
+	--gap: var(--semantic-dimension-space-gap-small);
+	--space: var(--semantic-dimension-space-padding-medium);
+	--line: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	height: 100%;
+}
+.columns {
+	display: flex;
+	height: 100%;
+}
+.list,
+.detail {
+	flex: 1;
+	min-width: 0;
+	overflow: auto;
+	padding: var(--space);
+}
+.form,
+.row,
+.moves {
+	display: flex;
+	align-items: center;
+}
+.form,
+.row {
+	gap: var(--gap);
+	padding-block: var(--gap);
+	border-bottom: var(--line);
+}
+.form > :first-child {
+	flex: 1;
+	min-width: 0;
+}
+.text {
+	flex: 1;
+	min-width: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+.title,
+.link {
+	display: block;
+	width: 100%;
+	padding: var(--semantic-dimension-space-padding-x-small) 0;
+	text-align: start;
+	border: none;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}
+.title {
+	font: var(--semantic-typography-ui-primary);
+	color: var(--semantic-color-text-primary);
+}
+.title[data-done="true"] {
+	text-decoration: line-through;
+	color: inherit;
+}
+.row[data-selected="true"],
+.row:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+.link:hover {
+	text-decoration: underline;
+}
+.row input {
+	inline-size: 1rem;
+	block-size: 1rem;
+	accent-color: var(--semantic-color-text-secondary);
+}
+.dot {
+	display: inline-block;
+	background: var(--semantic-color-background-fill-primary);
+	width: 0.5rem;
+	height: 0.5rem;
+	border-radius: 50%;
+	margin-inline-end: var(--gap);
+}
+.detail {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--space);
+	border-inline-start: var(--line);
+	overflow-wrap: anywhere;
+}
+.detail h2 {
+	margin: 0;
+	font: var(--semantic-typography-ui-primary);
+	font-weight: 600;
+	font-size: 1.5rem;
+	line-height: 1.25;
+}
+.detail select {
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	border: var(--line);
+	padding: var(--gap);
+	border-radius: var(--gap);
+}
+@container (width < 32rem) {
+	.columns[data-detail="true"] .list {
+		display: none;
+	}
+	.detail {
+		border: none;
+	}
+}
+@container (width < 20rem) {
+	.moves {
+		flex-direction: column;
+	}
+}

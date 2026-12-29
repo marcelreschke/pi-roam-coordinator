@@ -186,6 +186,82 @@ describe("the app", () => {
 	const threadRail = process.env.THREADS_PLUGIN;
 	const contextTab = '[data-pane-tab="context"] [role=tab], [data-coordinator-tab="context"]';
 	const resultRow = (thing: string) => `[data-coordinator-result="${thing}"]`;
+	const tasksPlugin = process.env.TASKS_PLUGIN;
+	for (const mode of ["light", "dark"] as const)
+		it(
+			`edits a coordinator task in ${mode} and requests a linked thread`,
+			{ ...BROWSER, skip: BROWSER.skip || !tasksPlugin },
+			async () => {
+				const world = await opened({ ...DESKTOP, width: 1440 }, mode, [tasksPlugin!]);
+				const tools = "tools.konni__tasks__coordinator__";
+				const model = await modelAnswering(world, [
+					script(
+						`return await tools.pi__things__workspace__ask({question:"Which tea should we brew?",choices:["Green","Black"]});`,
+					),
+					"Waiting for your choice.",
+				]);
+				const tea = await coordinatorAnswering(
+					world,
+					[
+						script(
+							`const {tasks}=await ${tools}list({});const {taskId}=tasks.find(t=>t.title==='Choose a tea');const {thread}=await ${TOOLS}start({title:'Taste test',brief:'Ask about the tea.',model:${JSON.stringify(model)}});await ${tools}link({taskId,thread});return await ${tools}update({taskId,status:'inProgress'});`,
+						),
+						"The tasting is underway.",
+						"The tasting needs your answer.",
+					],
+					{ goal: "Write a brewing guide for the kitchen." },
+				);
+				const b = page.browser;
+				await page.open(`/at/w/${tea.place}`);
+				await expectEmbedded(b, tea);
+				const tab = '[data-pane-tab="tasks"] [role=tab]';
+				await b.wait(shown(tab));
+				await b.click(tab);
+				const input = "input[data-task-new],[data-task-new] input";
+				await b.wait(shown(input));
+				for (const title of ["Choose a tea", "Check brewing times", "Print the kitchen guide"]) {
+					await b.type(input, title);
+					await b.click("[data-coordinator-tasks] form button");
+					await b.wait(`document.querySelector('[data-coordinator-tasks]').innerText.includes('${title}')`);
+				}
+				const item = "[data-task-row]";
+				const titles = "[data-task-row] [data-done]";
+				const first = await b.text(titles);
+				await b.click(`${item} button[aria-label="Nach unten"], [data-task-row] button[aria-label="Move down"]`);
+				await b.wait(`document.querySelector('${titles}').innerText!==${JSON.stringify(first)}`);
+				await b.click(`${item} input`);
+				await b.wait(shown("[data-done=true]"));
+				await b.click(`${item} input`);
+				await b.wait(`!document.querySelector('[data-done=true]')`);
+				await b.evaluate(
+					`Array.from(document.querySelectorAll('${titles}')).find(el=>el.innerText==='Choose a tea').click()`,
+				);
+				await b.wait(shown("[data-task-start]"));
+				await shot(b, `task-detail-${mode}`);
+				await b.click("[data-task-start]");
+				await b.wait(shown("[data-coordinator-tasks] aside [data-waiting=true]"));
+				assert.match(await b.text("[data-coordinator-tasks] aside"), /Taste test/);
+				assert.equal(
+					await b.evaluate(`document.querySelector('[data-coordinator-tasks] select').value`),
+					"inProgress",
+				);
+				await b.click("[data-coordinator-tasks] aside button");
+				await b.wait(shown(input));
+				await b.click('input[aria-label="Check brewing times"]');
+				await b.wait(shown("[data-done=true]"));
+				await b.settled("[data-coordinator-tasks]");
+				await shot(b, `task-desktop-${mode}`);
+				for (const [name, size] of [
+					["ipad", { ...DESKTOP, width: 1024, height: 768 }],
+					["phone", PHONE],
+				] as const) {
+					await b.size(size);
+					await b.wait(shown(input));
+					await b.settled("[data-coordinator-tasks]");
+					await shot(b, `task-${name}-${mode}`);
+				}
+			},
+		);
 	it("adds a tab when the coordinator shows a document without switching away from Threads", BROWSER, async () => {
 		const world = await opened(DESKTOP);
 		const tea = await coordinatorAnswering(world, [
@@ -198,6 +274,7 @@ describe("the app", () => {
 		await page.open(`/at/w/${tea.place}`);
 		await expectEmbedded(b, tea);
 		await b.wait(shown("[data-pane-tabs]"));
+		assert.equal(await b.evaluate(`document.querySelector('[data-pane-tab="tasks"]')===null`), true);
 		await say(world, tea.session, "Show the plan.");
 		await saidIn(world, tea.session, (t) => t.includes("Ready."), "shown");
 		await b.settled("[data-pane-tabs]");

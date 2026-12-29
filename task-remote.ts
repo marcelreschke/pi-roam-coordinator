@@ -52,8 +52,13 @@ export const CoordinatorTasks = plugin("konni.tasks").remote("coordinator", {
 	params: { workspace: WorkspaceId },
 	hostAddress: () => Server(),
 	admission: obj({}),
-	state: { tasks: whileFollowed(nullable(arr(task))), references: whileFollowed(nullable(arr(reference))) },
+	state: {
+		source: whileFollowed(WorkspaceId),
+		tasks: whileFollowed(nullable(arr(task))),
+		references: whileFollowed(nullable(arr(reference))),
+	},
 	methods: {
+		share: method(obj({ source: WorkspaceId })),
 		create: method(obj({ taskId: id, title })),
 		update: method(obj({ taskId: id, status })),
 		reorder: method(obj({ taskId: id, before: nullable(id) })),

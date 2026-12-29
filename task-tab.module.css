@@ -96,6 +96,7 @@
 	font-size: 1.5rem;
 	line-height: 1.25;
 }
+.source select,
 .detail select {
 	background: transparent;
 	color: inherit;
@@ -116,4 +117,18 @@
 	.moves {
 		flex-direction: column;
 	}
+}
+.source {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+	padding-block: var(--gap);
+	overflow-wrap: anywhere;
+}
+.source summary {
+	cursor: pointer;
+}
+.source select {
+	display: block;
+	width: 100%;
+	margin-block: var(--gap);
 }

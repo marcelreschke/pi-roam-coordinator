@@ -89,7 +89,11 @@ function Ready({
 	const { t } = useMessages(messages);
 	const narrow = useNarrowViewport();
 	const own = held.data.session;
-	const shown = useMemo(() => shownAt(route.value, focus, own), [route.value, focus, own]);
+	const tasks = useTasksEnabled();
+	const shown = useMemo(() => {
+		const page = shownAt(route.value, focus, own);
+		return !tasks && page.kind === "tasks" ? ({ kind: "threads" } as const) : page;
+	}, [route.value, focus, own, tasks]);
 	const threads = useThreads(workspace, held);
 	const links = useLinks();
 	const settings =
@@ -97,7 +101,6 @@ function Ready({
 			? undefined
 			: links.href({ kind: "thing", workspace, thing: coordinator }, { kind: "settings" });
 	const title = <Title goal={held.data.goal ?? ""} name={name} settings={settings} workspace={workspace} />;
-	const tasks = useTasksEnabled();
 	const panel = (
 		<Panel tasks={tasks} held={held} route={route} shown={shown} threads={threads} workspace={workspace} />
 	);

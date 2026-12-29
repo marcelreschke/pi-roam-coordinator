@@ -262,6 +262,50 @@ describe("the app", () => {
 				}
 			},
 		);
+	it(
+		"shares a coordinator task list explicitly and restores the local list",
+		{ ...BROWSER, skip: BROWSER.skip || !tasksPlugin },
+		async () => {
+			const world = await opened({ ...DESKTOP, width: 1440 }, "light", [tasksPlugin!]);
+			const first = await coordinatorAnswering(world, ["Ready"]);
+			const { CoordinatedWorkspace } = await import("../contract.ts");
+			const other = await makePlace(world, world.pi, CoordinatedWorkspace.name, "Kitchen", {});
+			const b = page.browser;
+			const input = "input[data-task-new],[data-task-new] input";
+			const go = async (place: WorkspaceId) => {
+				await page.open(`/at/w/${place}/-/~tasks?app=pi.coding.app`);
+				await b.wait(shown(input));
+			};
+			const add = async (title: string) => {
+				await b.type(input, title);
+				await b.click("[data-coordinator-tasks] form button");
+				await b.wait(`document.querySelector('[data-coordinator-tasks]').innerText.includes('${title}')`);
+			};
+			await go(first.place);
+			await add("Order mint");
+			await go(other);
+			await add("Clean cups");
+			async function change(source: WorkspaceId) {
+				await b.wait(shown("[data-coordinator-tasks] summary"));
+				await b.click("[data-coordinator-tasks] summary");
+				await b.wait(shown("[data-task-source]"));
+				await b.evaluate(
+					`(()=>{const select=document.querySelector('[data-task-source]'); select.value='${source}';select.dispatchEvent(new Event('change',{bubbles:true}))})()`,
+				);
+				await b.click("[data-coordinator-tasks] details button");
+			}
+			await change(first.place);
+			await b.wait(shown('input[aria-label="Order mint"]'));
+			assert.doesNotMatch(await b.text("[data-coordinator-tasks]"), /Clean cups/);
+			await add("Buy ginger");
+			await shot(b, "task-sharing");
+			await change(other);
+			await b.wait(shown('input[aria-label="Clean cups"]'));
+			assert.doesNotMatch(await b.text("[data-coordinator-tasks]"), /Buy ginger/);
+			await go(first.place);
+			await b.wait(shown('input[aria-label="Buy ginger"]'));
+		},
+	);
 	it("adds a tab when the coordinator shows a document without switching away from Threads", BROWSER, async () => {
 		const world = await opened(DESKTOP);
 		const tea = await coordinatorAnswering(world, [

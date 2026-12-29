@@ -1,5 +1,5 @@
 import { Button, IconButton, Input } from "@earendil-works/elanor-react";
-import { type SessionId, sessionOf, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { type SessionId, sessionOf, uuidv7, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddIcon,
@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useContext, useRef, useState } from "react";
+import { useCoordinators } from "./coordinators.ts";
 import { Embedded, threadLink } from "./embedded.ts";
 import type { Thread } from "./groups.ts";
 import { HoldState } from "./hold-state.tsx";
@@ -36,24 +37,43 @@ export function useTasksEnabled() {
 export function TaskTab({ workspace, shown, route, held, threads }: PanelProps) {
 	const { t } = useMessages(messages);
 	const access = useWorkspace(workspace, [] as const);
-	const hold = useHeld(CoordinatorTasks, { workspace }, ["tasks", "references"] as const);
+	const hold = useHeld(CoordinatorTasks, { workspace }, ["tasks", "references", "source"] as const);
 	const action = useAction(hold.kind === "ready" ? hold.held : undefined);
-	const [draft, setDraft] = usePageSlot(TaskDraft, workspace);
+	const [draft, setDraft] = usePageSlot(
+		TaskDraft,
+		hold.kind === "ready" ? `${workspace}:${hold.held.data.source}` : workspace,
+	);
 	const createId = useRef(uuidv7());
 	if (hold.kind !== "ready") return <HoldState hold={hold} />;
-	const { tasks, references } = hold.held.data;
-	if (!tasks) return <NotAvailable />;
+	const { tasks, references, source } = hold.held.data;
+	const sharing = (
+		<TaskListSource
+			key={source}
+			source={source}
+			workspace={workspace}
+			pending={action.pending}
+			change={(source) => void action.run((ctx) => hold.held.plain.share({ source }, ctx))}
+		/>
+	);
+	if (!tasks)
+		return (
+			<>
+				{sharing}
+				<NotAvailable />
+				<ErrorLine text={action.error} />
+			</>
+		);
 	const api = hold.held.plain;
 	const selected = shown.kind === "tasks" ? shown.task : undefined;
 	const current = tasks.find((row) => row.taskId === selected);
 	const rows = new Map<SessionId, Thread>();
 	if (threads.kind === "ready")
 		for (const group of threads.groups.values()) for (const row of group) rows.set(row.session, row);
-	const linked = new Map<string, Thread[]>();
+	const linked = new Map<string, SessionId[]>();
 	for (const ref of references ?? []) {
 		if (!ref.taskId || ref.document) continue;
-		const thread = rows.get(sessionOf(ref.workspace));
-		if (thread) linked.set(ref.taskId, [...(linked.get(ref.taskId) ?? []), thread]);
+		const thread = sessionOf(ref.workspace);
+		linked.set(ref.taskId, [...(linked.get(ref.taskId) ?? []), thread]);
 	}
 	const write = access.kind === "ready" && !!access.held.can.rename;
 	function change(task: Task, status: Task["status"]) {
@@ -103,6 +123,7 @@ export function TaskTab({ workspace, shown, route, held, threads }: PanelProps) 
 							</IconButton>
 						</form>
 					)}
+					{sharing}
 					{tasks.map((task, index) => {
 						const { taskId, title, status } = task;
 						const done = status === "done";
@@ -125,7 +146,7 @@ export function TaskTab({ workspace, shown, route, held, threads }: PanelProps) 
 										{title}
 									</button>
 									{status === "inProgress" && !linked.has(taskId) && <span>{t("inProgress")}</span>}
-									<ThreadLinks threads={linked.get(taskId)} />
+									<ThreadLinks rows={rows} threads={linked.get(taskId)} />
 								</div>
 								{write && (
 									<div className={styles.moves}>
@@ -183,7 +204,7 @@ export function TaskTab({ workspace, shown, route, held, threads }: PanelProps) 
 									</select>
 								</div>
 								{current.dueDate && <time>{current.dueDate}</time>}
-								<ThreadLinks threads={linked.get(selected)} detail />
+								<ThreadLinks rows={rows} threads={linked.get(selected)} detail />
 								{write &&
 									threads.kind === "ready" &&
 									held.data.session &&
@@ -199,11 +220,21 @@ export function TaskTab({ workspace, shown, route, held, threads }: PanelProps) 
 		</div>
 	);
 }
-function ThreadLinks({ threads, detail }: { threads: Thread[] | undefined; detail?: boolean }) {
+function ThreadLinks({
+	rows,
+	threads,
+	detail,
+}: {
+	rows: Map<SessionId, Thread>;
+	threads: SessionId[] | undefined;
+	detail?: boolean;
+}) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const embedded = useContext(Embedded);
-	return threads?.map((thread) => {
+	return threads?.map((session) => {
+		const thread = rows.get(session);
+		if (!thread) return <RelatedThread key={session} session={session} />;
 		const state = thread.requests.length
 			? t("waiting")
 			: thread.asking
@@ -263,5 +294,77 @@ function Start({ session, task }: { session: SessionId; task: Task }) {
 			</Button>
 			<ErrorLine text={action.error} />
 		</div>
+	);
+}
+
+// A shared list can refer to sessions elsewhere. Never use the current coordinator as their parent.
+function RelatedThread({ session }: { session: SessionId }) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const hold = useWorkspace(session, ["info", "activity"] as const);
+	if (hold.kind !== "ready" || !hold.held.data.info.present) return null;
+	const { info, activity } = hold.held.data;
+	const state =
+		activity?.attention === "working"
+			? t("working")
+			: activity?.attention === "needs-you"
+				? t("taskAsking")
+				: activity?.attention === "failed"
+					? t("reportFailed")
+					: t("idle");
+	return (
+		<button className={styles.link} type="button" onClick={() => links.open(...threadLink(null, session))}>
+			{info.name} · {state}
+		</button>
+	);
+}
+function TaskListSource({
+	workspace,
+	source,
+	pending,
+	change,
+}: {
+	workspace: WorkspaceId;
+	source: WorkspaceId;
+	pending: boolean;
+	change: (id: WorkspaceId) => void;
+}) {
+	const { t } = useMessages(messages);
+	const coordinators = useCoordinators();
+	const [choice, setChoice] = useState(source);
+	if (coordinators.kind !== "ready") return null;
+	const admin = coordinators.rows.filter((row) => row.role === "admin");
+	const title =
+		source === workspace
+			? t("ownList")
+			: t("sharedList", coordinators.rows.find((row) => row.workspace === source)?.name ?? t("coordinator"));
+	if (!admin.some((row) => row.workspace === workspace) || (admin.length === 1 && source === workspace))
+		return source === workspace ? null : <p>{title}</p>;
+	return (
+		<details className={styles.source}>
+			<summary>{title}</summary>
+			<p>{t("taskSharing")}</p>
+			<select
+				data-task-source=""
+				aria-label={t("taskList")}
+				disabled={pending}
+				value={choice}
+				onChange={(event) => setChoice(event.target.value as WorkspaceId)}
+			>
+				{!admin.some((row) => row.workspace === source) && (
+					<option disabled value={source}>
+						{title}
+					</option>
+				)}
+				{admin.map((row) => (
+					<option key={row.workspace} value={row.workspace}>
+						{row.workspace === workspace ? t("ownList") : row.path.map((p) => p.name).join(" / ") || row.name}
+					</option>
+				))}
+			</select>
+			<Button disabled={choice === source || pending} onClick={() => change(choice)}>
+				{t("useList")}
+			</Button>
+		</details>
 	);
 }

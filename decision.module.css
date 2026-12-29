@@ -28,7 +28,7 @@
 }
 .form b {
 	display: inline-block;
-	color: light-dark(#085a44, #8ee6cb);
+	color: var(--semantic-color-text-information);
 	font-size: 0.92em;
 }
 .form span {
@@ -53,6 +53,6 @@
 	gap: 6px;
 }
 .actions button:first-child {
-	background: #11624e;
+	background: var(--semantic-color-background-fill-primary-information);
 	color: white;
 }

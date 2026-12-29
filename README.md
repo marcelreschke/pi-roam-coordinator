@@ -82,6 +82,24 @@ someone the chat's session alone was shared with. Their role in the place decide
   though, and may repeat it: share a thread only with people who may know it.
 - The app's list on Home shows every coordinator you can open, wherever it is.
 
+## Context
+
+Search by file path, repository, branch, result or thread name. Search loads further result pages and includes
+folded results from resolved threads. The results are still documents, widgets and boards with their usual access rules.
+
+**Repository knowledge** is read-only and available to the Pi owner with Configure and machine access. It reads a
+connected Git checkout (or the default folder if no repositories are configured), never an online-only repository.
+It lists `GLOSSARY.md`, `GLOSSARY-MAP.md`, and Markdown files below `docs/adr/` and `docs/research/`, including
+nested domains. Map links open only listed glossaries. Invisible threads and thread guests get no file access.
+Nothing is copied into shared results. File addresses are temporary; reloading returns to the list.
+
+Open a file or choose **Refresh** to read it again. The branch is the one actually checked out. Open threads with
+assigned worktrees show only files that differ from HEAD or the main revision. Compare with the local default
+branch (configured main, otherwise main or master), its local origin ref, or the connected checkout's HEAD if
+neither is available. There is no fetch. Not committed means the working file versus HEAD, including staged edits
+and new non-ignored files. This is not a separate index view. The reader accepts UTF-8 files up to 1 MiB and
+rejects symlinks. Search matches names, not file contents.
+
 ## Repositories and worktrees
 
 In Settings → Coordinator → Repositories, **Add repository** searches local Git projects and the Pi owner's

@@ -27,7 +27,7 @@ import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useContext, useMemo, useState } from "react";
 import styles from "./app.module.css";
 import { ContextTab } from "./context.tsx";
-import type { CoordinatorKind } from "./contract.ts";
+import type { CoordinatorId, CoordinatorKind } from "./contract.ts";
 import { Embedded, threadLink } from "./embedded.ts";
 import { HoldState } from "./hold-state.tsx";
 import { useMayMakeIn } from "./makes.ts";
@@ -48,6 +48,7 @@ export type CoordinatorHeld = Held<typeof CoordinatorKind.contract, typeof COORD
 
 /** What the panel takes. */
 export type PanelProps = {
+	readonly coordinator: CoordinatorId;
 	readonly workspace: WorkspaceId;
 	readonly held: CoordinatorHeld;
 	readonly threads: ThreadsHeld;
@@ -79,7 +80,7 @@ export function Panel(props: PanelProps) {
 		case "threads":
 		case "context":
 			return shown.kind === "context" ? (
-				<ContextTab workspace={workspace} />
+				<ContextTab {...props} />
 			) : (
 				<Overview resolve={props.held.can.mark} threads={props.threads} workspace={workspace} />
 			);

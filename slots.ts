@@ -47,3 +47,8 @@ export const TaskDraft = web.pageSlot<string>("task-draft", {
 	initial: "",
 	stored: { version: 1, parse: (s) => (typeof s === "string" && s.length <= 500 ? s : undefined), evict: "last" },
 });
+
+// A private path never enters the URL, stored layout or a shared result. A reload returns to the list.
+export const Reading = web.pageSlot<readonly { id: string; key: string; path: string }[]>("reading", {
+	initial: [],
+});

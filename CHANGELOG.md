@@ -2,6 +2,8 @@
 
 ### Added
 
+- Context searches files and results, folds resolved threads and shows read-only repository knowledge with Git comparisons for the Pi owner.
+
 - Open coordinators in Coding beside the project list, or separately with **Open in Coordinator**.
 - Adjust the split between the chat and its panel on a desktop. The browser remembers the proportion.
 

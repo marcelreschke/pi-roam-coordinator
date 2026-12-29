@@ -618,13 +618,16 @@ describe("the app", () => {
 		await shot(b, "3-desktop-resolved");
 
 		await b.click(contextTab);
+		await b.wait(shown("[data-old-results] summary"));
+		assert.equal(await b.evaluate(shown("[data-coordinator-result]")), false);
+		await b.click("[data-old-results] summary");
 		await b.wait(shown("[data-coordinator-result]"));
 		await shot(b, "4-desktop-context");
 		await b.click("[data-coordinator-result]");
 		await b.wait(`document.body.textContent.includes("Steep for 2-3 minutes")`);
 		await shot(b, "5-desktop-document");
 		await b.back();
-		await b.wait(shown("[data-coordinator-result]"));
+		await b.wait(shown("[data-old-results] summary"));
 
 		await b.click("[data-coordinator-new]");
 		await b.wait(shown(`[data-coordinator-screen] textarea, [data-coordinator-screen] [contenteditable]`));
@@ -635,7 +638,7 @@ describe("the app", () => {
 		await b.settled("[data-coordinator-settings-screen]");
 		await shot(b, "7-desktop-settings");
 		await b.back();
-		await b.wait(shown("[data-coordinator-result]"));
+		await b.wait(shown("[data-old-results] summary"));
 	});
 
 	it("is three tabs on a phone, a thread filling the screen", BROWSER, async () => {
@@ -849,7 +852,7 @@ async function shot(b: Browser, name: string): Promise<void> {
 	// At twice its pixels, so an image stays sharp on a high-density screen.
 	// Do not include the owner name from the host in task previews.
 	const clip = await b.evaluate<object>(
-		name.startsWith("task-")
+		name.startsWith("task-") || name.startsWith("knowledge-")
 			? "({ x: 0, y: 54, width: innerWidth, height: innerHeight-54, scale: 1 })"
 			: "({ x: 0, y: 0, width: innerWidth, height: innerHeight, scale: 2 })",
 	);
@@ -1452,3 +1455,122 @@ it("asks before adding a linked worktree without a primary checkout", BROWSER, a
 	assert.equal(await b.evaluate(shown('[data-checkout="local/linked"]')), true);
 	assert.deepEqual(await repoNames(b), []);
 });
+
+it(
+	"reads repo knowledge, filters paged results and protects thread files",
+	{ ...BROWSER, timeout: 115000 },
+	async () => {
+		const world = await opened({ ...DESKTOP, width: 1440 }, "dark");
+		const tea = await coordinatorAnswering(world, ["The glossary and the checkout decision are in Context."]);
+		const started = await addShop(world, tea);
+		const target = (await notesOf(world, world.owner, tea, (rows) => rows.some((row) => !!row.target), "shop")).find(
+			(row) => row.session === started.thread,
+		)!.target!;
+		const root = target.source;
+		const tree = target.checkout!.folder;
+		const git = (cwd: string, ...args: string[]) =>
+			execFileSync("git", ["-c", "user.name=A", "-c", "user.email=a@example.com", ...args], { cwd, timeout: 5000 });
+		await mkdir(join(root, "docs/adr"), { recursive: true });
+		await mkdir(join(root, "docs/research"), { recursive: true });
+		await mkdir(join(root, "cart"));
+		await writeFile(join(root, "GLOSSARY-MAP.md"), "# Domains\n\n[Cart](cart/GLOSSARY.md)");
+		await writeFile(join(root, "cart/GLOSSARY.md"), "# Cart\n\n**Basket** — Holds the items for one order.\n");
+		await writeFile(
+			join(root, "docs/adr/001-orders.md"),
+			"# One basket per order\n\n## Decision\n\nKeep a single basket until payment succeeds.\n",
+		);
+		await writeFile(join(root, "docs/research/payments.md"), "# Payment methods");
+		git(root, "add", ".");
+		git(root, "commit", "-qm", "Document orders");
+		git(tree, "merge", "--ff-only", "-q", "main");
+		await writeFile(join(root, "docs/research/delivery.md"), "# Delivery");
+		const path = "cart/GLOSSARY.md";
+		await writeFile(join(tree, path), "# Cart\n\n**Basket** — Holds the items for one customer.\n");
+		git(tree, "commit", "-qam", "Change definition");
+		await writeFile(
+			join(tree, path),
+			"# Cart\n\n**Basket** — Holds items until checkout.\n\n## Checkout\n\nThe customer confirms the order and selects a payment method.\n",
+		);
+		const request = { repo: "Shop", thread: started.thread, path };
+		await coordinating(world, world.owner, tea, async (ref, ctx) => {
+			const api = withTicks(ref, "configure")!;
+			const result = await api.knowledge(request, ctx);
+			assert.match(result.patch!, /one order/);
+			assert.match(result.localPatch!, /one customer/);
+			assert.match(result.text!, /until checkout/);
+			await assert.rejects(api.knowledge({ ...request, path: "../GLOSSARY.md" }, ctx));
+			await api.setRepos(
+				{ repos: [{ name: "Shop", machine: target.machine, folder: root, purpose: "Store" }] },
+				ctx,
+			);
+		});
+		const editor = await person(world.t, { name: "Eve", role: "editor", in: [tea.place] }, context);
+		await coordinating(world, editor, tea, (ref, ctx) =>
+			assert.rejects(withTicks(ref, "configure")!.knowledge(request, ctx)),
+		);
+		const guest = await person(world.t, { name: "Sam", role: "editor", in: [started.thread] }, context);
+		await coordinating(world, guest, { ...tea, place: started.thread }, async (ref, ctx) => {
+			const api = withTicks(ref, "configure");
+			if (api) await assert.rejects(api.knowledge(request, ctx));
+			assert.deepEqual(await until(withTicks(ref, "read")!.entries, () => true, within("guest", ctx)), []);
+		});
+		const count = process.env.CONTEXT_STRESS ? 41 : 1;
+		const ids: SessionId[] = [];
+		for (let i = 0; i < count; i++)
+			ids.push(await newSession(world, tea.place, `Order review ${i + 1}`, { shared: true }));
+		await coordinating(world, world.owner, tea, (ref, ctx) =>
+			withTicks(ref, "mark")!.setResolved({ thread: ids[0]!, resolved: true }, ctx),
+		);
+		await as(world, world.owner, async (ctx) => {
+			for (let i = 0; i < (count === 1 ? 2 : 155); i++) {
+				const workspace = ids[i % count]!;
+				await withTicks(await ctx.get(Workspace, { workspace }), "make")!.makeThing(
+					{
+						kind: WidgetKind.name,
+						name: i === 0 ? "First prototype" : `Order preview ${i}`,
+						input: { html: "<p>Order</p>" },
+					},
+					ctx,
+				);
+			}
+		});
+		await say(world, tea.session, "Where can I read about orders?");
+		await saidIn(world, tea.session, (t) => t.includes("Context"), "chat");
+		const b = page.browser;
+		await page.open(`/at/w/${tea.place}/-/~context?app=pi.coding.app`);
+		const file = `[data-knowledge="${path}"]`;
+		for (const [name, size] of [
+			["mac", { ...DESKTOP, width: 1440 }],
+			["ipad", { ...DESKTOP, width: 1024, height: 768 }],
+			["phone", PHONE],
+		] as const) {
+			await b.size(size);
+			await b.wait(`document.querySelectorAll('${file}').length===2`);
+			if (name === "mac") await expectEmbedded(b, tea);
+			await b.settled(file);
+			await shot(b, `knowledge-${name}`);
+			await b.evaluate(`document.querySelectorAll('${file}')[1].click()`);
+			await b.wait(shown("[data-knowledge-reader] details"));
+			await b.settled("[data-knowledge-reader]");
+			await shot(b, `knowledge-${name}-text`);
+			await b.click("[data-knowledge-reader] summary");
+			await b.settled("[data-knowledge-reader]");
+			await shot(b, `knowledge-${name}-reader`);
+			assert.ok(!(await b.evaluate<string>("location.pathname")).includes("GLOSSARY"));
+			if (name === "mac") await b.back();
+			else await b.click("[data-knowledge-reader] button");
+			await b.wait(shown(file));
+		}
+		await b.click('[data-knowledge="GLOSSARY-MAP.md"]');
+		await b.wait(shown("[data-glossary-link]"));
+		await b.click("[data-glossary-link]");
+		await b.wait(`document.querySelector('[data-knowledge-reader]')?.innerText.includes('one order')`);
+		await b.back();
+		await b.wait(shown("[data-glossary-link]"));
+		await b.click("[data-knowledge-reader] button");
+		const input = "input[data-context-search],[data-context-search] input";
+		await b.type(input, "First prototype");
+		await b.wait(shown("[data-old-results][open] [data-coordinator-result]"));
+		assert.match(await b.text("[data-old-results]"), /First prototype/);
+	},
+);

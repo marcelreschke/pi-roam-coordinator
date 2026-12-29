@@ -19,7 +19,7 @@ export type AppRoute =
 	| { readonly kind: "thread"; readonly session: SessionId }
 	| { readonly kind: "chat" }
 	| { readonly kind: "threads" }
-	| { readonly kind: "context" }
+	| { readonly kind: "context"; readonly file?: string }
 	| { readonly kind: "tasks"; readonly task?: string }
 	| { readonly kind: "new" }
 	| { readonly kind: "settings" };
@@ -36,6 +36,13 @@ export const SETTINGS: AppRoute = { kind: "settings" };
 export const appRoute: RouteShape<AppRoute> = {
 	parse: (segments) => {
 		const [first] = segments;
+		if (
+			first === "~context" &&
+			segments.length === 2 &&
+			segments[1] &&
+			checkValue(WorkspaceId, segments[1]) === undefined
+		)
+			return { value: { kind: "context", file: segments[1] }, inner: [] };
 		if (
 			first === "~tasks" &&
 			segments.length === 2 &&
@@ -65,15 +72,17 @@ export const appRoute: RouteShape<AppRoute> = {
 		return { value: CHAT, inner: segments };
 	},
 	format: (value) =>
-		value.kind === "tasks" && value.task
-			? ["~tasks", value.task]
-			: value.kind === "result"
-				? ["~result", value.workspace, value.thing]
-				: value.kind === "thread"
-					? ["~thread", value.session]
-					: value.kind === "chat"
-						? []
-						: [`~${value.kind}`],
+		value.kind === "context" && value.file
+			? ["~context", value.file]
+			: value.kind === "tasks" && value.task
+				? ["~tasks", value.task]
+				: value.kind === "result"
+					? ["~result", value.workspace, value.thing]
+					: value.kind === "thread"
+						? ["~thread", value.session]
+						: value.kind === "chat"
+							? []
+							: [`~${value.kind}`],
 };
 
 const KINDS = {
@@ -100,7 +109,7 @@ export function panelPiece(route: AppRoute, embedded: boolean): readonly string[
 export type Shown =
 	| { readonly kind: "chat" }
 	| { readonly kind: "threads" }
-	| { readonly kind: "context" }
+	| { readonly kind: "context"; readonly file?: string }
 	| { readonly kind: "tasks"; readonly task?: string }
 	| { readonly kind: "new" }
 	| { readonly kind: "thread"; readonly session: SessionId }

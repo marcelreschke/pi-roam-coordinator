@@ -215,6 +215,20 @@ export const Started = obj({ thread: SessionId, worktree: opt(Worktree) });
 /** A thread just started (see `Started`). */
 export type Started = Static<typeof Started>;
 
+/** Local is relative to HEAD; difference is relative to the main revision. */
+const Change = oneOf("added", "modified", "deleted");
+export const KnowledgeFile = obj({ path: str(), local: opt(Change), difference: opt(Change) });
+export type KnowledgeFile = Static<typeof KnowledgeFile>;
+export const Knowledge = obj({
+	branch: str(),
+	base: str(),
+	files: arr(KnowledgeFile),
+	text: opt(str()),
+	patch: opt(str()),
+	localPatch: opt(str()),
+});
+export type Knowledge = Static<typeof Knowledge>;
+
 /** What a report is of: a run and how it ended, or (`missed`) something that happened unseen. */
 export const Outcome = union([RunOutcome, lit("missed")]);
 
@@ -234,7 +248,7 @@ export type Outcome = Static<typeof Outcome>;
  * session report only for itself.
  */
 export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
-	version: 1,
+	version: 2,
 	override: true,
 	state: {
 		online: union([GitHubName, nul()]),
@@ -246,6 +260,10 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 		threads: listOf(ThreadNote),
 	},
 	methods: {
+		knowledge: method(
+			obj({ repo: opt(RepoName), thread: opt(SessionId), path: opt(str({ min: 1, max: 4096 })) }),
+			Knowledge,
+		),
 		catalog: method(obj({}), Catalog),
 		keepBranch: method(
 			obj({
@@ -318,6 +336,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 				"setLimit",
 				"setRepos",
 				"openRepo",
+				"knowledge",
 				"catalog",
 				"checkouts",
 				"keepBranch",

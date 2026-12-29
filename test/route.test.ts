@@ -32,6 +32,7 @@ describe("the piece", () => {
 			{ kind: "tasks" },
 			{ kind: "tasks", task: thread },
 			{ kind: "context" },
+			{ kind: "context", file: thread },
 			{ kind: "new" },
 			{ kind: "settings" },
 		];

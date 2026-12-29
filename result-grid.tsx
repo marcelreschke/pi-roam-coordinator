@@ -106,7 +106,7 @@ export function ResultGrid(props: PanelProps) {
 			closable: false,
 			content: (
 				<div className={styles.body}>
-					<ContextTab workspace={workspace} />
+					<ContextTab {...props} />
 				</div>
 			),
 		},

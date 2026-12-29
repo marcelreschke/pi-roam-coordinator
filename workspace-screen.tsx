@@ -102,7 +102,15 @@ function Ready({
 			: links.href({ kind: "thing", workspace, thing: coordinator }, { kind: "settings" });
 	const title = <Title goal={held.data.goal ?? ""} name={name} settings={settings} workspace={workspace} />;
 	const panel = (
-		<Panel tasks={tasks} held={held} route={route} shown={shown} threads={threads} workspace={workspace} />
+		<Panel
+			coordinator={coordinator}
+			tasks={tasks}
+			held={held}
+			route={route}
+			shown={shown}
+			threads={threads}
+			workspace={workspace}
+		/>
 	);
 	const chat = (
 		<ChatThreads.Provider value={threads.kind === "ready" ? threads.sessions : undefined}>

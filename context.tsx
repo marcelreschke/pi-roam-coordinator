@@ -1,8 +1,8 @@
-// The Context tab: the documents, widgets and boards made in the workspace and its threads, the newest first, each a
-// link opening it in the panel, and Add for someone who may make one.
+// Context keeps read-only repository files separate from the results shared in the workspace.
 
-import { Button, EmptyState, IconButton } from "@earendil-works/elanor-react";
-import type { SelectionRow, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { Button, IconButton, Input } from "@earendil-works/elanor-react";
+import type { ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type SelectionRow, sessionOf } from "@earendil-works/pi-roam/v1";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import {
 	AddIcon,
@@ -17,55 +17,90 @@ import {
 	useTargetNames,
 } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
+import { useEffect, useState } from "react";
 import styles from "./app.module.css";
 import { Results } from "./contract.ts";
 import { resultLink } from "./embedded.ts";
 import { HoldState } from "./hold-state.tsx";
+import { Library } from "./library.tsx";
 import { useMayMakeIn } from "./makes.ts";
 import { messages } from "./messages.ts";
+import type { PanelProps } from "./panel.tsx";
 
-/** What was made in `workspace` and its threads (see the file's head). */
-export function ContextTab({ workspace }: { readonly workspace: WorkspaceId }) {
+export function ContextTab(props: PanelProps) {
+	const { workspace, threads } = props;
 	const { t } = useMessages(messages);
+	const [search, setSearch] = useState("");
+	const query = search.trim().toLowerCase();
 	const results = useSelection(Results, { workspace });
-	const names = useTargetNames({
-		workspaces: results.kind === "ready" ? results.rows.map(({ parent }) => parent) : [],
-	});
+	const names = useTargetNames({ workspaces: results.kind === "ready" ? results.rows.map((row) => row.parent) : [] });
 	const action = useAction();
+	// Search includes pages that have not yet been opened, even when all loaded rows are resolved.
+	useEffect(() => {
+		if (query && results.kind === "ready" && results.moreAfter && !action.pending && !action.error)
+			void action.run((ctx) => results.more(ctx));
+	}, [query, results, action]);
 	if (results.kind !== "ready") return <HoldState hold={results} />;
+	const resolved = new Set(
+		threads.kind === "ready"
+			? threads.groups
+					.get("resolved")
+					?.filter((row) => row.resolved)
+					.map((row) => row.session)
+			: [],
+	);
+	const rows = results.rows.filter((row) =>
+		[row.name, names.workspaces.get(row.parent)?.name].some((value) => value?.toLowerCase().includes(query)),
+	);
+	function render(row: SelectionRow<ThingId>) {
+		return (
+			<ResultRow
+				key={row.row}
+				workspace={workspace}
+				row={row}
+				from={row.parent === workspace ? undefined : names.workspaces.get(row.parent)?.name}
+			/>
+		);
+	}
+	const old = rows.filter((row) => resolved.has(sessionOf(row.parent)));
 	return (
 		<div className={styles.groups} data-coordinator-context="">
-			{results.rows.length === 0 ? (
-				<EmptyState.Root>
-					<EmptyState.Body>
-						<EmptyState.Copy>
-							<EmptyState.Title level={3}>{t("noResults")}</EmptyState.Title>
-							<EmptyState.Description>{t("noResultsText")}</EmptyState.Description>
-						</EmptyState.Copy>
-					</EmptyState.Body>
-				</EmptyState.Root>
-			) : (
-				<div className={styles.group}>
-					{results.rows.map((row) => (
-						<ResultRow
-							workspace={workspace}
-							from={row.parent === workspace ? undefined : names.workspaces.get(row.parent)?.name}
-							key={row.row}
-							row={row}
-						/>
-					))}
-				</div>
-			)}
-			{results.moreAfter ? (
-				<Button
-					hierarchy="tertiary"
-					onClick={() => action.run((ctx) => results.more(ctx))}
-					pending={action.pending}
-				>
-					{t("more")}
-				</Button>
-			) : null}
-			<ErrorLine text={action.error} />
+			<Input
+				data-context-search=""
+				aria-label={t("contextSearch")}
+				placeholder={t("contextSearch")}
+				value={search}
+				onValueChange={(value) => {
+					if (props.route.value.kind === "context" && props.route.value.file) props.route.go({ kind: "context" });
+					setSearch(value);
+				}}
+			/>
+			<Library {...props} query={query} />
+			<div className={styles.group}>
+				<h3 className={styles.heading}>{t("created")}</h3>
+				{rows.filter((row) => !resolved.has(sessionOf(row.parent))).map(render)}
+				{old.length > 0 && (
+					<details key={query ? "matches" : "all"} open={!!query} data-old-results="">
+						<summary className={styles.heading}>
+							{t("resolvedResults")} · {old.length}
+						</summary>
+						{old.map(render)}
+					</details>
+				)}
+				{!rows.length && !results.moreAfter && (
+					<span className={styles.count}>{t(query ? "noMatches" : "noResultsText")}</span>
+				)}
+				{results.moreAfter && (
+					<Button
+						hierarchy="tertiary"
+						onClick={() => action.run((ctx) => results.more(ctx))}
+						pending={action.pending}
+					>
+						{t("more")}
+					</Button>
+				)}
+				<ErrorLine text={action.error} />
+			</div>
 			<Add workspace={workspace} />
 		</div>
 	);

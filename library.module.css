@@ -1,0 +1,62 @@
+.library {
+	--gap: var(--semantic-dimension-space-gap-small);
+	padding-inline: var(--gap);
+	font: var(--semantic-typography-ui-primary);
+	overflow-wrap: anywhere;
+}
+.library h3,
+.library h4 {
+	font: inherit;
+	font-weight: 600;
+	margin: 0;
+}
+.bar {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: var(--gap);
+}
+.section {
+	padding-block: var(--gap);
+}
+.section > code,
+.file code,
+.section > details > pre {
+	font: var(--semantic-typography-code-secondary);
+	white-space: pre-wrap;
+}
+.library summary,
+.file {
+	cursor: pointer;
+	padding-block: var(--gap);
+	border-bottom: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+.file {
+	display: block;
+	text-align: start;
+	padding-inline: var(--gap);
+	border: 0;
+	width: 100%;
+	background: none;
+	color: inherit;
+}
+.library summary:hover,
+.file:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+.meta {
+	display: block;
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+	padding-block: var(--semantic-dimension-space-padding-xx-small);
+}
+
+.reference {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 0;
+	padding: 0;
+	text-decoration: underline;
+	cursor: pointer;
+}

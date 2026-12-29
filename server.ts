@@ -12,6 +12,7 @@ import {
 	type PiRoamPrincipal,
 	type RequestId,
 	type SessionId,
+	until,
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
 import { Machine, type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
@@ -59,6 +60,7 @@ import {
 	type ThreadNote,
 } from "./contract.ts";
 import { Decision, reply } from "./decision.ts";
+import { knowledge } from "./knowledge.ts";
 import { messages } from "./messages.ts";
 import { keepOwnSession, ownSessionRemoved } from "./own-session.ts";
 import { coordinatorPlugin } from "./plugin.ts";
@@ -228,6 +230,47 @@ export default defineFacet((host, self) => {
 								? []
 								: effectiveEntries(dirs.rows[0]?.repos ?? [], library.rows[0]?.entries),
 					),
+				knowledge: ({ repo, thread, path }, ctx) =>
+					host().root(async (root) => {
+						const who = await person(root);
+						const owner = await root.get(OwnerAccess, {
+							callerKey: callerKey({ kind: "person", person: who.person, name: "" }),
+						});
+						if (!owner.owner.value) throw forbidden("Repository access required");
+						const unavailable = () => invalid("args", "Repository unavailable");
+						const saved = (await store.directories.one.page({ coordinator }, 1, root)).items[0]?.repos ?? [];
+						const library = (await store.library.one.page({ coordinator }, 1, root)).items[0]?.entries;
+						const entries = effectiveEntries(saved, library);
+						const entry = entries.find((e) => e.name === repo);
+						const { location } = await nearestDefaults(workspace, root);
+						const source =
+							entry ?? (!entries.length && !repo && location?.kind === "folder" ? location.location : undefined);
+						if (!source?.folder) throw unavailable();
+						const { machine, folder } = source;
+						const things = await root.get(Things, {});
+						checkMachine(machine, who, await machineAnswer(things, workspace, machine, who, root));
+						const host = await reachMachine(things, acting.keep(), workspace, machine, root);
+						if (!host) throw unavailable();
+						const children = (await ctx.get(Workspace, { workspace })).children;
+						const visible = async () =>
+							(await until(children, () => true, ctx)).rows.some(
+								(row) => row.workspace === thread && row.presence.kind === "present",
+							);
+						let checkout: FolderPath | undefined;
+						if (thread) {
+							if (!(await visible())) throw unavailable();
+							const target = (await store.assignments.one.page({ coordinator, session: thread }, 1, root))
+								.items[0]?.target;
+							if (!target?.checkout || target.source !== folder || target.machine !== machine)
+								throw unavailable();
+							checkout = target.checkout.folder;
+						}
+						const result = await knowledge(host, folder, checkout, entry?.main, path, root).catch(() => {
+							throw unavailable();
+						});
+						if (thread && !(await visible())) throw unavailable();
+						return result;
+					}, ctx),
 				checkouts: ({ folder, machine }, ctx) =>
 					host().root(async (root) => {
 						const deviceInfo = await device(root);

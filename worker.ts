@@ -7,7 +7,16 @@
 // work for their session's main agent. One someone made Private is told where it is; its reports wait until it is shared. Every
 // session whose place allows it gets the tool that makes a coordinator (`make-tool.ts`).
 
-import { agentKind, agentTool, defineFacet, sessionOf, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
+import {
+	agentKind,
+	agentTool,
+	contribute,
+	defineFacet,
+	type NativeWatchable,
+	sessionOf,
+	Workspace,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord, GenerationTask, hook, type PromptSection, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import {
@@ -16,6 +25,7 @@ import {
 	getThingWith,
 	type HarnessPart,
 	type HeldThing,
+	KindTools,
 	type SessionObjects,
 	switchedTools,
 	switchesTools,
@@ -23,8 +33,10 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { COORDINATOR_SWITCHES, CoordinatedWorkspace, CoordinatorKind, CoordinatorToolsKind } from "./contract.ts";
 import { makeTool } from "./make-tool.ts";
+import { coordinatorPlugin } from "./plugin.ts";
 import { coordinatorText, privateText, threadText } from "./prompts.ts";
 import { runEnded } from "./run-end.ts";
+import { taskTools } from "./task-tools.ts";
 import { serveThreadMessages } from "./thread-messages.ts";
 import { coordinatorTools, noteTool } from "./tools.ts";
 import { Turns } from "./turns.ts";
@@ -71,11 +83,17 @@ export default defineFacet((host, self) => {
 			return [];
 		},
 	});
-	thingHarness(self, CoordinatorKind, (things, objects) => {
-		const held = things.at(-1);
-		return held === undefined || held.depth !== 1
-			? {}
-			: partOf(held, objects, asked, ending(held, objects, whole, turns));
+	contribute(host, coordinatorPlugin.id("thread-part"), (part) => {
+		const available = part.derive(
+			[part.registry(KindTools)],
+			([tools]) => tools.get("konni.tasks.tasks")?.value.instructions?.startsWith("Coordinator tasks v1:") === true,
+		);
+		thingHarness(part, CoordinatorKind, (things, objects) => {
+			const held = things.at(-1);
+			return held === undefined || held.depth !== 1
+				? {}
+				: partOf(held, objects, asked, ending(held, objects, whole, turns), available);
+		});
 	});
 });
 
@@ -85,7 +103,13 @@ type Hook = NonNullable<HarnessPart["hooks"]>[number];
  * What a session right below the Coordinator `held` gets, by its role there; `asked` remembers a thread's questions,
  * `ending` tells of its runs.
  */
-function partOf(held: HeldCoordinator, objects: SessionObjects, asked: Hook, ending: Hook): HarnessPart {
+function partOf(
+	held: HeldCoordinator,
+	objects: SessionObjects,
+	asked: Hook,
+	ending: Hook,
+	tasks: NativeWatchable<boolean>,
+): HarnessPart {
 	const session = withTicks(held.ref, "read")?.session;
 	// Not read yet, or taken away: nothing until the grant gives it.
 	if (session === undefined) return {};
@@ -101,14 +125,21 @@ function partOf(held: HeldCoordinator, objects: SessionObjects, asked: Hook, end
 		case "private":
 			// Its runs too: the coordinator hears of them once the session is shared again.
 			return { again, prompt: [sectionOf(held, objects)], hooks: [asked, ending] };
-		case "coordinator":
+		case "coordinator": {
+			const parent = objects.here.info.value.parent;
+			const optional = tasks.value && parent ? taskTools(parent) : undefined;
 			return {
-				again,
+				again: againAll(
+					again,
+					againWhen([tasks], (x) => x),
+				),
+				...(optional ? { ownNamespace: optional.ownNamespace } : {}),
 				description: "The workspace's threads: start one for a piece of work, tell it more, look, stop, resolve.",
-				tools: coordinatorTools(held.thing),
+				tools: [...coordinatorTools(held.thing), ...(optional?.tools ?? [])],
 				prompt: [sectionOf(held, objects)],
 				hooks: [ending],
 			};
+		}
 		case "thread":
 			return {
 				again,

@@ -65,3 +65,4 @@ export const CoordinatorTasks = plugin("konni.tasks").remote("coordinator", {
 		setReference: method(obj({ target: reference, linked: bool() })),
 	},
 });
+export { id as TaskId, title as TaskTitle, status as TaskStatus };

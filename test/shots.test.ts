@@ -197,9 +197,7 @@ describe("the app", () => {
 				const tools = "tools.konni__tasks__coordinator__";
 				const model = await modelAnswering(world, [
 					script(
-						`const {tasks}=await ${tools}list({});if(!tasks.some(t=>t.title==='Choose a tea'))throw Error('Missing task');
- const {taskId}=await ${tools}create({title:'Prepare tasting cups'});
- await ${tools}update({taskId,status:'inProgress'});
+						`if (['list','create','update','link'].some(verb=>('konni__tasks__coordinator__'+verb) in tools)) throw Error('Task tools leaked into a child session');
  return await tools.pi__things__workspace__ask({question:"Which tea should we brew?",choices:["Green","Black"]});`,
 					),
 					"Waiting for your choice.",
@@ -208,7 +206,7 @@ describe("the app", () => {
 					world,
 					[
 						script(
-							`const {tasks}=await ${tools}list({});const {taskId}=tasks.find(t=>t.title==='Choose a tea');const {thread}=await ${TOOLS}start({title:'Taste test',brief:'Ask about the tea.',model:${JSON.stringify(model)}});await ${tools}link({taskId,thread});return await ${tools}update({taskId,status:'inProgress'});`,
+							`const {tasks}=await ${tools}list({});const {taskId}=tasks.find(t=>t.title==='Choose a tea');const cups=await ${tools}create({title:'Prepare tasting cups'});await ${tools}update({taskId:cups.taskId,status:'inProgress'});const {thread}=await ${TOOLS}start({title:'Taste test',brief:'Ask about the tea.',model:${JSON.stringify(model)}});await ${tools}link({taskId,thread});return await ${tools}update({taskId,status:'inProgress'});`,
 						),
 						"The tasting is underway.",
 						"The tasting needs your answer.",

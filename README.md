@@ -43,6 +43,10 @@ app's own list keeps you in that app. Existing coordinators need no change to th
 - **Threads** is the list, by what each needs from you: waiting for you (it asks you something, or it failed), working,
   new for you, idle, and resolved (marked so by you or the coordinator, or quiet for a week). A row says in a sentence
   where the thread stands.
+- **Decisions** appear in Threads, in the thread itself and in the Inbox. Pick an option, type your own answer,
+  or do both. The star marks the recommendation. Send once you are ready. **Discuss first** sends the question
+  and options to the coordinator without answering. Use **No longer relevant** only for obsolete questions.
+  Existing Pi questions keep their original form. The coordinator numbers new decisions across workspaces on this Pi.
 - **Context** lists the documents, widgets and boards made here and in the threads.
 - **Reports:** when a thread's run ends, the coordinator reads its answer and checks it against what was asked. The chat
   shows a line with links to the thread and to what it made. A thread that only answered you in itself reports nothing,
@@ -134,7 +138,7 @@ by Alisher Isroilov (IsroilovA), revision `0064c833b252df9ad846337479ac3fa4272a4
 `badlogic__coordinator__workspace__make({ workspace, name, goal?, location?, private? })` makes a coordinator, from any
 session; a place's **Coordinator tools** switch it off for the agents there. A coordinator's own session has `start`,
 `tell`, `look`, `answers`, `read`, `message`, `stop` and `resolve` in `badlogic__coordinator__coordinator`, a thread
-has `note`; `api("badlogic__coordinator__coordinator")` describes them.
+has `note`, `ask` and `decision`; `api("badlogic__coordinator__coordinator")` describes them.
 
 ## Develop
 

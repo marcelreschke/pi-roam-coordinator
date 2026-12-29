@@ -10,6 +10,7 @@ import {
 	idOf,
 	invalid,
 	type PiRoamPrincipal,
+	type RequestId,
 	type SessionId,
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
@@ -21,8 +22,10 @@ import {
 	Gives,
 	OneThing,
 	OwnerAccess,
+	RequestOutcomeOf,
 	type Requirement,
 	ServerRuntime,
+	serveRequestTypes,
 	serveSelections,
 	Things,
 	thingServer,
@@ -55,6 +58,7 @@ import {
 	Results,
 	type ThreadNote,
 } from "./contract.ts";
+import { Decision, reply } from "./decision.ts";
 import { messages } from "./messages.ts";
 import { keepOwnSession, ownSessionRemoved } from "./own-session.ts";
 import { coordinatorPlugin } from "./plugin.ts";
@@ -72,6 +76,7 @@ const CoordinatorSwitches = coordinatorPlugin.thingValue(
 );
 
 export default defineFacet((host, self) => {
+	serveRequestTypes(self, [Decision]);
 	const turns = new Turns();
 	serveStore(host);
 	serveSelections(host, [Results]);
@@ -320,6 +325,26 @@ export default defineFacet((host, self) => {
 					read(acting, thread, (messages, root) => messages.since(from, root), ctx),
 				message: ({ thread, ...from }, ctx) =>
 					read(acting, thread, (messages, root) => messages.text(from, root), ctx),
+				number: ({ call }, ctx) => {
+					if (caller.kind !== "agent") throw forbidden("Thread only");
+					return store.allocate({ session: caller.session, call }, ctx);
+				},
+				decision: async ({ request }, ctx) => {
+					if (caller.kind !== "agent") throw forbidden("Thread only");
+					const outcome = await host().root(
+						async (root) => (await root.get(RequestOutcomeOf, { request: request as RequestId })).outcome.value,
+						ctx,
+					);
+					const value = outcome.kind === "resolved" ? reply(outcome.result) : undefined;
+					if (
+						!value ||
+						value.thread !== caller.session ||
+						(await store.numbers.one.page({ session: caller.session, number: value.stamp.number }, 1, ctx))
+							.items[0]?.key !== value.stamp.key
+					)
+						throw forbidden("No answer for this thread");
+					return `#${value.stamp.number}: ${value.text}`;
+				},
 				note: ({ line }, ctx) => note(acting, line, ctx),
 				ended: async (run) => (caller.kind === "agent" ? ended(host(), known, caller.session, run) : null),
 			};

@@ -1,5 +1,6 @@
 import { Button, IconButton, Input } from "@earendil-works/elanor-react";
 import { type SessionId, sessionOf, uuidv7, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { mentionPart } from "@earendil-works/pi-roam/v1/mentions";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddIcon,
@@ -26,7 +27,7 @@ import { HoldState } from "./hold-state.tsx";
 import { messages } from "./messages.ts";
 import type { PanelProps } from "./panel.tsx";
 import { TaskDraft } from "./slots.ts";
-import { CoordinatorTasks, type Task } from "./task-remote.ts";
+import { CoordinatorTasks, type Task, TaskMention } from "./task-remote.ts";
 import styles from "./task-tab.module.css";
 
 const TasksV1 = plugin("konni.tasks").component("coordinator-v1");
@@ -203,7 +204,16 @@ export function TaskTab({ workspace, shown, route, held, threads }: PanelProps) 
 										))}
 									</select>
 								</div>
-								{current.dueDate && <time>{current.dueDate}</time>}
+								{current.priority && (
+									<p>
+										{t("priority")}: {t(current.priority)}
+									</p>
+								)}
+								{current.dueDate && (
+									<p>
+										{t("due")}: <time dateTime={current.dueDate}>{current.dueDate}</time>
+									</p>
+								)}
 								<ThreadLinks rows={rows} threads={linked.get(selected)} detail />
 								{write &&
 									threads.kind === "ready" &&
@@ -283,7 +293,12 @@ function Start({ session, task }: { session: SessionId; task: Task }) {
 				onClick={async () => {
 					const result = await action.run((ctx) =>
 						sender.submit(
-							{ parts: [t("taskBrief", task.taskId)], to: "agent", whenBusy: "followUp", requestId },
+							{
+								parts: [t("taskBrief"), mentionPart(TaskMention, { taskId: task.taskId }, task.title)],
+								to: "agent",
+								whenBusy: "followUp",
+								requestId,
+							},
 							ctx,
 						),
 					);

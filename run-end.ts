@@ -1,8 +1,17 @@
 // A run of the session's main conversation that just ended, as the server is told of it (`runEnded`): read at once, from
 // the run's own first entry to its last, so nothing of another run gets into it.
 
-import { type Context, type EpochMs, epochNow, NO_TIME } from "@earendil-works/pi-roam/v1";
-import type { EntryId, EntryRecord, GenerationHooks } from "@earendil-works/pi-roam/v1/worker";
+import {
+	type Context,
+	type EpochMs,
+	epochNow,
+	NO_TIME,
+	Question,
+	type RequestId,
+	SessionRequests,
+} from "@earendil-works/pi-roam/v1";
+import { chord, type EntryId, type EntryRecord, type GenerationHooks } from "@earendil-works/pi-roam/v1/worker";
+import { Decision } from "./decision.ts";
 import { readRun, type Source, saidAt } from "./history.ts";
 import type { Run } from "./run.ts";
 
@@ -26,7 +35,14 @@ export async function runEnded(end: End, api: Api, whole: Source["whole"], conte
 		const query = { maxEntryId: newest as EntryId, order: "descending" } as const;
 		return (await api.entries(query, limit, undefined, context)).items;
 	};
-	const { text, ...read } = await readRun(await entriesOf(first, last, api, context), { back, whole });
+	const isQuestion = async (request: string) =>
+		chord(async (ctx) => {
+			if (ctx.principal?.kind !== "worker") return false;
+			const requests = await ctx.get(SessionRequests, { session: ctx.principal.session });
+			const row = await requests.read({ request: request as RequestId }, ctx);
+			return row.type === Decision.name || row.type === Question.name;
+		}, context);
+	const { text, ...read } = await readRun(await entriesOf(first, last, api, context), { back, whole, isQuestion });
 	const before = await lastSaidBefore(first, back);
 	return { ...read, ...outcomeOf(end, text), run: last, endedAt, before };
 }

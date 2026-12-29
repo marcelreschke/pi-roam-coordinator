@@ -4,6 +4,24 @@ import { coordinatorPlugin } from "./plugin.ts";
 
 export const messages = coordinatorPlugin.messages({
 	en: {
+		decision: "Decision",
+		recommended: "Recommended",
+		pro: "For",
+		con: "Against",
+		ownAnswer: "Your own answer",
+		decisionFailed: "Could not send. Please retry.",
+		sendDecision: "Send answer",
+		obsolete: "No longer relevant",
+		discuss: "Discuss first",
+		openChat: "Open chat",
+		discussBrief: (name: string, question: string) =>
+			`Discuss this question from “${name}” with me. No decision yet. ★ = recommendation.\n${question}`,
+		priority: "Priority",
+		urgent: "Urgent",
+		high: "High",
+		medium: "Medium",
+		low: "Low",
+		due: "Due date",
 		repoActions: "Repository actions",
 		repoSearch: "Search GitHub and local repositories",
 		repoOther: "Choose another folder",
@@ -96,8 +114,8 @@ export const messages = coordinatorPlugin.messages({
 		taskAsking: "Waiting for an answer",
 		taskStart: "Start thread",
 		taskSent: "Sent to the coordinator.",
-		taskBrief: (id: string) =>
-			`Start one thread for konni.tasks task ${id} unless already assigned. Link it and set the task in progress. Only mark it done after reviewing its report.`,
+		taskBrief:
+			"Start a thread unless already assigned. Link it, set the task in progress and review its report before marking it done. Task: ",
 		newThread: "New thread",
 		back: "Back",
 		share: "Share",
@@ -157,6 +175,24 @@ export const messages = coordinatorPlugin.messages({
 		save: "Save",
 	},
 	de: {
+		decision: "Entscheidung",
+		recommended: "Empfohlen",
+		pro: "Dafür",
+		con: "Dagegen",
+		ownAnswer: "Eigene Antwort",
+		decisionFailed: "Senden fehlgeschlagen. Bitte erneut versuchen.",
+		sendDecision: "Antwort senden",
+		obsolete: "Frage passt nicht mehr",
+		discuss: "Erst besprechen",
+		openChat: "Chat öffnen",
+		discussBrief: (name: string, question: string) =>
+			`Besprich diese Frage aus „${name}“ mit mir. Noch keine Entscheidung. ★ = Empfehlung.\n${question}`,
+		priority: "Priorität",
+		urgent: "Dringend",
+		high: "Hoch",
+		medium: "Mittel",
+		low: "Niedrig",
+		due: "Termin",
 		repoActions: "Repo-Aktionen",
 		repoSearch: "GitHub und lokale Repos durchsuchen",
 		repoOther: "Anderen Ordner wählen",
@@ -251,8 +287,8 @@ export const messages = coordinatorPlugin.messages({
 		taskAsking: "Wartet auf Antwort",
 		taskStart: "Thread starten",
 		taskSent: "An den Coordinator gesendet.",
-		taskBrief: (id: string) =>
-			`Starte einen Thread für die Aufgabe ${id} in konni.tasks, falls noch keiner daran arbeitet. Verknüpfe ihn und setze die Aufgabe auf „In Arbeit“. Hake sie erst nach Prüfung des Berichts ab.`,
+		taskBrief:
+			"Starte einen Thread, falls noch keiner daran arbeitet. Verknüpfe ihn und setze die Aufgabe auf „In Arbeit“. Hake sie erst nach Prüfung des Berichts ab. Aufgabe: ",
 		newThread: "Neuer Thread",
 		back: "Zurück",
 		share: "Teilen",

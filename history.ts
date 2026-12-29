@@ -9,6 +9,7 @@ import { keepEnds, quoted } from "./words.ts";
 
 /** Roam's own entries for a question: raised, and settled. */
 const RAISED = "pi.things.request";
+const STATUS = "pi.things.request-status";
 const SETTLED = "pi.things.reply";
 
 /** The longest message of a person's a run carries; of a longer one its start and end. */
@@ -23,6 +24,8 @@ export type Source = {
 	readonly back: (last: number, limit: number) => Promise<readonly EntryRecord[]>;
 	/** The whole arguments of a call that asked a question, by its id, where the worker still knows them. */
 	readonly whole: (call: string) => string | undefined;
+	/** A generic status (unlike pi.things.reply) may belong to a different plugin. */
+	readonly isQuestion?: (request: string) => Promise<boolean>;
 };
 
 /** What `readRun` finds in a run's entries. */
@@ -37,10 +40,18 @@ export async function readRun(entries: readonly EntryRecord[], source: Source): 
 	for (const entry of entries) {
 		const message = entry.model?.[0];
 		const author = inputAuthor(entry);
+		if (
+			(entry.kind === RAISED || entry.kind === STATUS) &&
+			source.isQuestion &&
+			!(await source.isQuestion(requestIn(entry).request))
+		) {
+			if (isInput(entry)) worked = true;
+			continue;
+		}
 		if (entry.kind === RAISED) {
 			const { text, cut } = (await askedIn(entry, source)) ?? UNKNOWN_WORDS;
 			asks.push({ request: requestIn(entry).request, text, cut });
-		} else if (entry.kind === SETTLED) said.push(await settledIn(entry, source));
+		} else if (entry.kind === SETTLED || entry.kind === STATUS) said.push(await settledIn(entry, source));
 		else if (author?.kind === "person") {
 			const kept = keepEnds(wordsOf(entry), WROTE_MAX);
 			said.push({ kind: "wrote", entry: entry.id, name: author.name, ...kept });
@@ -135,6 +146,7 @@ function questionOf(args: string): Pick<Question, "text" | "cut"> {
 	try {
 		// Cast: checked by the ask tool before the call was made.
 		const { question, choices } = JSON.parse(args) as { readonly question: string; readonly choices?: string[] };
+		if (typeof question !== "string") return UNKNOWN_WORDS;
 		return { text: choices === undefined ? question : `${question} [${choices.join(" / ")}]`, cut: false };
 	} catch {
 		const start = /"question":"((?:[^"\\]|\\.)*)/.exec(args)?.[1] ?? "";

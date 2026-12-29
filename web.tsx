@@ -8,11 +8,13 @@ import {
 	CallSplitIcon,
 	CheckRow,
 	PluginTexts,
+	requestForm,
 	thingPage,
 	workspacePage,
 } from "@earendil-works/pi-roam/v1/web";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { homePart } from "@earendil-works/pi-roam/v1/web/home";
+import { mentionType } from "@earendil-works/pi-roam/v1/web/mentions";
 import { entryRenderer, SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { CoordinatorAppView } from "./app.tsx";
 import { coordinatorCards } from "./cards.ts";
@@ -25,6 +27,8 @@ import {
 	CoordinatorToolsKind,
 	ReportEntry,
 } from "./contract.ts";
+import { Decision } from "./decision.ts";
+import { DecisionForm } from "./decision-form.tsx";
 import { CoordinatorTile } from "./home-tile.tsx";
 import { CoordinatorMake } from "./make.tsx";
 import { messages } from "./messages.ts";
@@ -32,9 +36,16 @@ import { coordinatorPlugin } from "./plugin.ts";
 import { ReportBody } from "./report-entry.tsx";
 import { appRoute, SETTINGS } from "./route.ts";
 import { CoordinatorSettings, SETTINGS_READ } from "./settings.tsx";
+import { TaskMention } from "./task-remote.ts";
 import { ThreadHeadItem } from "./thread-head.tsx";
 
 export default defineFacet((_host, self) => {
+	mentionType(self, TaskMention, { title: messages.message("tasks"), icon: CallSplitIcon });
+	requestForm(self, Decision, DecisionForm, {
+		title: messages.message("decision"),
+		icon: CallSplitIcon,
+		keepDraft: true,
+	});
 	self.contribute(Translations, messages.translations);
 	self.contribute(PluginTexts, [
 		{

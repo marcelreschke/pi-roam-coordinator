@@ -35,6 +35,7 @@ import { ModelChoice, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { ControlAnswer, LocationChoiceInput } from "@earendil-works/pi-roam/v1/sessions";
+import { Invocation, Stamp } from "./decision.ts";
 import { messages } from "./messages.ts";
 import { coordinatorPlugin } from "./plugin.ts";
 import { Run, RunOutcome } from "./run.ts";
@@ -280,6 +281,8 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 		/** One message in a thread whole. */
 		message: method(obj({ thread: SessionId, ...TextFrom }), EntryText),
 		/** The calling thread's own line. */
+		number: method(Invocation, Stamp),
+		decision: method(obj({ request: str({ min: 36, max: 36 }) }), str()),
 		note: method(obj({ line: Line }), nul()),
 		/** A run of the calling session ended. */
 		ended: method(Run, nul()),
@@ -304,7 +307,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 		report: {
 			label: messages.message("tickReport"),
 			for: "agents",
-			gives: ["read", "note", "ended"],
+			gives: ["read", "number", "decision", "note", "ended"],
 			atLeast: participant,
 		},
 		configure: {

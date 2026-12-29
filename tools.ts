@@ -1,10 +1,22 @@
-// The agents' tools: the coordinator's for its threads (start, tell, look, answers, stop, resolve) and a thread's one
-// (note). Each is behind code mode in the Coordinator's namespace, only in the main conversation, and opens the
+// The agents' tools: the coordinator's for its threads (start, tell, look, answers, stop, resolve) and a thread's
+// (note, ask, decision). Each is behind code mode in the Coordinator's namespace, only in the main conversation, and opens the
 // Coordinator for its call as the agents; the server decides who may do what.
 
-import { bool, type Ctx, int, obj, opt, type PiRoamPrincipal, SessionId, str } from "@earendil-works/pi-roam/v1";
+import {
+	bool,
+	type Ctx,
+	int,
+	obj,
+	opt,
+	type PiRoamPrincipal,
+	type RequestId,
+	SessionId,
+	SessionRequestReceipt,
+	SessionRequests,
+	str,
+} from "@earendil-works/pi-roam/v1";
 import { ControlAnswer } from "@earendil-works/pi-roam/v1/sessions";
-import { chord } from "@earendil-works/pi-roam/v1/worker";
+import { chord, raiseAsAgents } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, getThingWith, type HarnessTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
 	Brief,
@@ -18,6 +30,7 @@ import {
 	Threads,
 	ThreadWords,
 } from "./contract.ts";
+import { Decision, DecisionArgs, summary } from "./decision.ts";
 import { toolName } from "./tool-names.ts";
 
 /** Where a thread's id comes from, as the tools' descriptions say it. */
@@ -176,4 +189,55 @@ export function noteTool(coordinator: CoordinatorId): HarnessTool {
 			return answered({});
 		},
 	});
+}
+export function decisionTools(
+	coordinator: CoordinatorId,
+	remember: (call: string, args: string) => void,
+): readonly HarnessTool[] {
+	return [
+		defineTool({
+			name: toolName("ask"),
+			scope: "main",
+			description:
+				"Ask a numbered question. First option recommended. Give each option a short pro and con. Include context for an existing document or widget in this thread. Withdraw obsolete cards with pi__things__workspace__withdraw.",
+			parameters: DecisionArgs,
+			structuredOutputSchema: obj({ number: int(), receipt: SessionRequestReceipt }),
+			execute: async (args, api, context) => {
+				const input = await chord(async (ctx) => {
+					if (ctx.principal?.kind !== "worker") throw Error("Worker only");
+					const stamp = await (await getThingWith(CoordinatorKind, coordinator, "report", ctx)).number(
+						{ call: `${api.taskId}:${api.callId}` },
+						ctx,
+					);
+					return { ...args, stamp, thread: ctx.principal.session };
+				}, context);
+				remember(api.callId, JSON.stringify({ question: summary(input) }));
+				const receipt = await raiseAsAgents(Decision, { input, why: `#${input.stamp.number}` }, context);
+				return answered({ number: input.stamp.number, receipt });
+			},
+		}),
+		defineTool({
+			name: toolName("decision"),
+			scope: "main",
+			description: "Read the exact answer after a resolved Request status update for a numbered question.",
+			parameters: obj({ request: str() }),
+			structuredOutputSchema: obj({ answer: str() }),
+			replay: "safe",
+			execute: async ({ request }, _, context) =>
+				chord(async (ctx) => {
+					if (ctx.principal?.kind !== "worker") throw Error("Worker only");
+					const row = await (await ctx.get(SessionRequests, { session: ctx.principal.session })).read(
+						{ request: request as RequestId },
+						ctx,
+					);
+					if (row.type !== Decision.name || row.status !== "resolved") throw Error("Not an answered question");
+					return answered({
+						answer: await (await getThingWith(CoordinatorKind, coordinator, "report", ctx)).decision(
+							{ request },
+							ctx,
+						),
+					});
+				}, context),
+		}),
+	];
 }

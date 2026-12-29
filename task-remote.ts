@@ -15,11 +15,15 @@ import {
 	whileFollowed,
 } from "@earendil-works/pi-roam/v1";
 
+import { defineMentionType } from "@earendil-works/pi-roam/v1/mentions";
+import { coordinatorPlugin } from "./plugin.ts";
+
 const uuid = {
 	max: 36,
 	pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
 } as const;
 const id = str(uuid);
+export const TaskMention = defineMentionType(coordinatorPlugin.id("task"), obj({ taskId: id }));
 const title = str({ min: 1, max: 500, pattern: "\\S" });
 const status = oneOf("open", "inProgress", "done");
 const task = obj({

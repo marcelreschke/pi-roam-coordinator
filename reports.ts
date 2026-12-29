@@ -27,6 +27,7 @@ import {
 import { RequestOutcomeOf, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { ReportEntry } from "./contract.ts";
+import { reply } from "./decision.ts";
 import { madeIn } from "./made.ts";
 import { keepOwnSession, touched } from "./own-session.ts";
 import { coordinatorPlugin } from "./plugin.ts";
@@ -235,7 +236,7 @@ export function ended(host: Root, known: Known, session: SessionId, run: Run): P
 		const { store, coordinator, turns } = known;
 		await turns.in(`thread:${coordinator}:${session}`, async () => {
 			const row = await wholeOf(store, { coordinator, session }, root);
-			await store.record({ coordinator, session, ...(await told(run, row, root)) }, root);
+			await store.record({ coordinator, session, ...(await told(run, row, session, root)) }, root);
 		});
 		await deliver(known, root);
 		return null;
@@ -246,7 +247,7 @@ export function ended(host: Root, known: Known, session: SessionId, run: Run): P
 const QUESTIONS_KEPT = 20;
 
 /** What a thread's row and its reports become with `run`, after `row`. */
-async function told(run: Run, row: StoredThread | undefined, root: Ctx<PiRoamPrincipal>) {
+async function told(run: Run, row: StoredThread | undefined, session: SessionId, root: Ctx<PiRoamPrincipal>) {
 	const reports: NewReport[] = [];
 	const taken = row?.taken ?? UNKNOWN;
 	let said = row?.said ?? "";
@@ -258,7 +259,7 @@ async function told(run: Run, row: StoredThread | undefined, root: Ctx<PiRoamPri
 	// A run going on with a failed one begins with what was told of that.
 	const lately = run.said.filter(({ entry }) => entry > taken);
 	const known = [...(row?.questions ?? []), ...run.asks];
-	said = saidText(said, await Promise.all(lately.map((one) => lineSaid(one, known, root))));
+	said = saidText(said, await Promise.all(lately.map((one) => lineSaid(one, known, session, root))));
 	const settled = new Set(run.said.flatMap((one) => (one.kind === "settled" ? [one.request] : [])));
 	const questions = known.filter(({ request }) => !settled.has(request)).slice(-QUESTIONS_KEPT);
 	const seen = {
@@ -301,7 +302,12 @@ async function outcomeOf(request: string, ctx: Ctx<PiRoamPrincipal>) {
 }
 
 /** What a person did in a thread, as a line for the coordinator; `""` for a question taken back. */
-async function lineSaid(one: Said, questions: readonly Question[], ctx: Ctx<PiRoamPrincipal>): Promise<string> {
+async function lineSaid(
+	one: Said,
+	questions: readonly Question[],
+	session: SessionId,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<string> {
 	if (one.kind === "wrote") return wroteLine(one);
 	if (one.status === "closed") return "";
 	const outcome = await outcomeOf(one.request, ctx);
@@ -313,7 +319,14 @@ async function lineSaid(one: Said, questions: readonly Question[], ctx: Ctx<PiRo
 				: [];
 	const kept = questions.find(({ request }) => request === one.request);
 	const question = kept === undefined || kept.cut ? one.asked : kept;
-	return settledLine({ entry: one.entry, names, question, status: one.status, answer: one.answer });
+	const value = outcome.kind === "resolved" ? reply(outcome.result) : undefined;
+	return settledLine({
+		entry: one.entry,
+		names,
+		question,
+		status: one.status,
+		answer: one.answer ?? (value?.thread === session ? `#${value.stamp.number}: ${value.text}` : undefined),
+	});
 }
 
 /**
@@ -376,7 +389,7 @@ async function send(known: Known, report: StoredReport, root: Ctx<PiRoamPrincipa
 	await control.send(
 		{
 			text: reportText({ thread: session, name: now.name, outcome, text, said, made }),
-			entry: { kind: ReportEntry.kind, data: { thread: session, outcome, text, made } },
+			entry: { kind: ReportEntry.kind, data: { thread: session, outcome, text: withNumbers(text, said), made } },
 			author: authorNamed(now.name),
 			requestId: `coordinator:report:${session}:${run}`,
 			whenBusy: "followUp",
@@ -413,4 +426,10 @@ async function tellRoom(known: Known, root: Ctx<PiRoamPrincipal>): Promise<void>
 	} as const;
 	await (await root.get(SessionControl, { session: own.session })).send(message, root);
 	await known.store.toldRoom({ coordinator: known.coordinator, refusedAt: own.refusedAt }, root);
+}
+// Include decision references on the human report too, without copying private reply text into Markdown.
+function withNumbers(text: string, said: string) {
+	const refs = new Set(Array.from(said.matchAll(/the thread's question "(#\d+) ·/g), (match) => match[1]!));
+	const missing = [...refs].filter((ref) => !text.startsWith(`${ref} `));
+	return missing.length ? `${missing.join(" · ")} · ${text}` : text;
 }

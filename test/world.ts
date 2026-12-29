@@ -31,7 +31,7 @@ import {
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { inputMentions, type ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { makeWorkspace, OneThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	AgentConversation,
@@ -296,6 +296,14 @@ export function say(
 	});
 }
 
+/** Mentions in the visible history, without their model-only expansions. */
+export function mentionsIn(world: World, session: SessionId) {
+	return as(world, world.owner, async (ctx) => {
+		const feed = withTicks((await mainOf(session, ctx)).feed, "read")!;
+		const view = await until(feed.view, (v) => v !== null, within("mentions", ctx));
+		return (view as ConversationView).entries.flatMap((entry) => inputMentions(entry));
+	});
+}
 /** Session `session`'s main conversation as text, once `test` holds of it. */
 export function saidIn(
 	world: World,

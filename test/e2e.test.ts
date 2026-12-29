@@ -110,6 +110,60 @@ describe("a coordinated workspace", () => {
 		);
 	});
 
+	it("delivers a numbered decision with an amendment to the thread and coordinator", async () => {
+		const tea = await coordinatorAnswering(world, ["Noted."]);
+		const own = await newSession(world, tea.place, "Tea", {
+			model: await modelAnswering(world, [
+				script(
+					`return await ${TOOLS}ask({question:"Which tea?",options:[{label:"Green",pro:"Light",con:"Cool first"},{label:"Black",pro:"Hot",con:"Strong"}]})`,
+				),
+				"Asked.",
+				script(
+					`const {requests,rows}=await tools.pi__things__workspace__requests({closed:true});return await ${TOOLS}decision({request:(requests??rows)[0].request})`,
+				),
+				"Thanks.",
+			]),
+		});
+		await say(world, own, "Choose tea");
+		await notesOf(world, world.owner, tea, ([note]) => note?.line === "Asked.", "asked");
+		const [q] = await questionsFor(world, world.owner);
+		assert.ok(q);
+		assert.match(q.description, /#1 · Which tea/);
+		const { stamp } = q.input as { stamp: { number: number; key: string } };
+		await as(world, world.owner, async (ctx) => {
+			const ref = withTicks(await ctx.get(Request, { request: q.request }), "respond")!;
+			await ref.answer({ answer: { stamp, thread: own, text: "a) Green, but cold" } }, ctx);
+		});
+		const heard = await saidIn(world, tea.session, (text) => text.includes("Noted."), "the report");
+		assert.match(await saidIn(world, own, (t) => t.includes("Thanks."), "answer read"), /#1: a\) Green, but cold/);
+		assert.match(heard, /question "#1 · Which tea/);
+		assert.match(heard, /#1: a\) Green, but cold/);
+	});
+	it("withdraws a superseded decision without reusing its number", async () => {
+		const tea = await coordinatorAnswering(world, ["Noted."]);
+		const ask = script(
+			`return await ${TOOLS}ask({question:"Which tea?",options:[{label:"Green",pro:"Light",con:"Cool first"},{label:"Black",pro:"Hot",con:"Strong"}]})`,
+		);
+		const own = await newSession(world, tea.place, "Tea", {
+			model: await modelAnswering(world, [
+				ask,
+				"Asked.",
+				script(
+					`const {requests,rows}=await tools.pi__things__workspace__requests({});return await tools.pi__things__workspace__withdraw({request:(requests??rows)[0].request})`,
+				),
+				ask,
+				"New question.",
+			]),
+		});
+		await say(world, own, "Choose tea");
+		await notesOf(world, world.owner, tea, ([note]) => note?.line === "Asked.", "asked");
+		await say(world, own, "Replace this question.");
+		await notesOf(world, world.owner, tea, ([note]) => note?.line === "New question.", "replaced");
+		assert.deepEqual(
+			(await questionsFor(world, world.owner)).map((q) => q.description),
+			["#2 · Which tea?"],
+		);
+	});
 	it("keeps what people write in a thread there, and hears of a question answered", async () => {
 		const tea = await coordinatorAnswering(world, ["Noted."]);
 		const own = await newSession(world, tea.place, "My own", {
@@ -143,7 +197,11 @@ describe("a coordinated workspace", () => {
 		const heard = await saidIn(world, tea.session, (text) => text.includes("Noted."), "the report");
 		assert.match(heard, /Thread "My own" .*finished a run\.\n\nLight it is\./);
 		// What people said there comes along as the app recorded it; the two quiet runs made no report of their own.
-		assert.match(heard, /- \[\d+\] Badlogic wrote: Hello\n- \[\d+\] Badlogic wrote: Write the note\n/);
+		assert.ok(
+			heard
+				.replace(/- \[\d+\] /g, "- ")
+				.includes(`- ${world.owner.name} wrote: Hello\n- ${world.owner.name} wrote: Write the note\n`),
+		);
 		assert.match(heard, /- \[\d+\] Ann answered the thread's question "Which one\? \[Light \/ Strong\]": Light/);
 		assert.equal(heard.split("finished a run").length, 2, heard);
 		assert.doesNotMatch(heard, /Hello yourself/);

@@ -44,6 +44,7 @@ import {
 	coordinating,
 	coordinatorAnswering,
 	makePlace,
+	mentionsIn,
 	modelAnswering,
 	moving,
 	newSession,
@@ -240,9 +241,17 @@ describe("the app", () => {
 				);
 				await b.wait(shown("[data-task-start]"));
 				await shot(b, `task-detail-${mode}`);
+				const taskId = await b.evaluate<string>(
+					`Array.from(document.querySelectorAll('${titles}')).find(el=>el.innerText==='Choose a tea').closest('[data-task-row]').dataset.taskRow`,
+				);
 				await b.click("[data-task-start]");
 				await b.wait(shown("[data-coordinator-tasks] aside [data-waiting=true]"));
 				assert.match(await b.text("[data-coordinator-tasks] aside"), /Taste test/);
+				const chat = await b.text(`[data-transcript-session="${tea.session}"]`);
+				assert.match(chat, /Choose a tea/);
+				assert.ok(!chat.includes(taskId));
+				const mention = (await mentionsIn(world, tea.session)).find((m) => m.label === "Choose a tea");
+				assert.deepEqual(mention?.subject, { taskId });
 				assert.equal(
 					await b.evaluate(`document.querySelector('[data-coordinator-tasks] select').value`),
 					"inProgress",
@@ -933,7 +942,7 @@ if (process.env.COORDINATOR_BEFORE)
 					await b.wait(shown("[data-coordinator-result]"));
 					await b.click("[data-coordinator-result]");
 					await b.wait(shown(docTab));
-					assert.equal(await b.evaluate(shown(taskTab)), false);
+					assert.equal(await b.evaluate(shown(taskTab)), process.env.BEFORE_HAS_TASKS === "1");
 					await b.click('[data-pane-tab="threads"] [role=tab]');
 				}
 				await page.open("/?app=pi.coding.app");
@@ -969,7 +978,7 @@ if (process.env.COORDINATOR_BEFORE)
 				await page.open(`/at/w/${tea.place}`);
 				if (tasksPlugin) {
 					await b.wait(shown(docTab));
-					assert.equal(await b.evaluate(shown(taskTab)), false);
+					assert.equal(await b.evaluate(shown(taskTab)), process.env.BEFORE_HAS_TASKS === "1");
 				}
 				await checkState();
 				await expectEmbedded(b, tea);

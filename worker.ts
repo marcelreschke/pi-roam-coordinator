@@ -1,6 +1,6 @@
 // The coordinator plugin on a session's worker: a part on the Coordinator of the workspace the session is in (the nearest
 // one held, living right above the session). It gives the coordinator's own session the thread tools (`tools.ts`), any
-// other session there the tool noting where it stands, each its prompt section (`prompts.ts`), and tells the server
+// other shared session there tools for notes and decisions, each its prompt section (`prompts.ts`), and tells the server
 // when a run of the main conversation ended; as it reads it off the conversation (`run-end.ts`).
 //
 // A session elsewhere (also one in a place below the Coordinator's) gets nothing of that, and so do subagents: they
@@ -31,14 +31,16 @@ import {
 	switchesTools,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { mentionExpander } from "@earendil-works/pi-roam/v1/worker/mentions";
 import { COORDINATOR_SWITCHES, CoordinatedWorkspace, CoordinatorKind, CoordinatorToolsKind } from "./contract.ts";
 import { makeTool } from "./make-tool.ts";
 import { coordinatorPlugin } from "./plugin.ts";
 import { coordinatorText, privateText, threadText } from "./prompts.ts";
 import { runEnded } from "./run-end.ts";
+import { TaskMention } from "./task-remote.ts";
 import { taskTools } from "./task-tools.ts";
 import { serveThreadMessages } from "./thread-messages.ts";
-import { coordinatorTools, noteTool } from "./tools.ts";
+import { coordinatorTools, decisionTools, noteTool } from "./tools.ts";
 import { Turns } from "./turns.ts";
 
 type HeldCoordinator = HeldThing<typeof CoordinatorKind>;
@@ -58,15 +60,29 @@ const QUESTIONS_MAX = 50;
 export default defineFacet((host, self) => {
 	/** Runs are told in the order they ended. */
 	const turns = new Turns();
+	mentionExpander(self, TaskMention, {
+		ids: ({ taskId }) => [["taskId", taskId]],
+		available: async () => ({ kind: "readable" }),
+		expand: async ({ taskId }) => ({
+			kind: "expanded",
+			attributes: [],
+			content: [
+				{ type: "text", text: `konni.tasks taskId: ${taskId}. Verify against the current list before starting.` },
+			],
+		}),
+	});
 	/** The whole arguments of the calls that asked a person something, by the call: the history cuts long ones. */
 	const questions = new Map<string, string>();
+	const remember = (call: string, args: string) => {
+		questions.set(call, args);
+		for (const oldest of questions.keys()) if (questions.size > QUESTIONS_MAX) questions.delete(oldest);
+	};
 	const whole = (call: string) => questions.get(call);
 	serveThreadMessages(host, whole);
 	const asked = hook(ToolTask, {
 		beforeTool: (call) => {
 			if (call.name !== ASK) return undefined;
-			questions.set(call.id, JSON.stringify(call.arguments));
-			for (const oldest of questions.keys()) if (questions.size > QUESTIONS_MAX) questions.delete(oldest);
+			remember(call.id, JSON.stringify(call.arguments));
 			return undefined;
 		},
 	});
@@ -92,7 +108,7 @@ export default defineFacet((host, self) => {
 			const held = things.at(-1);
 			return held === undefined || held.depth !== 1
 				? {}
-				: partOf(held, objects, asked, ending(held, objects, whole, turns), available);
+				: partOf(held, objects, asked, ending(held, objects, whole, turns), available, remember);
 		});
 	});
 });
@@ -109,6 +125,7 @@ function partOf(
 	asked: Hook,
 	ending: Hook,
 	tasks: NativeWatchable<boolean>,
+	remember: (call: string, args: string) => void,
 ): HarnessPart {
 	const session = withTicks(held.ref, "read")?.session;
 	// Not read yet, or taken away: nothing until the grant gives it.
@@ -143,8 +160,9 @@ function partOf(
 		case "thread":
 			return {
 				again,
-				description: "The workspace's coordinator: note in one line where your work stands.",
-				tools: [noteTool(held.thing)],
+				description:
+					"The workspace's coordinator: ask a person for a decision, read their answer, note where your work stands.",
+				tools: [noteTool(held.thing), ...decisionTools(held.thing, remember)],
 				prompt: [sectionOf(held, objects)],
 				hooks: [asked, ending],
 			};

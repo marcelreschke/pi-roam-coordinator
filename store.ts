@@ -27,6 +27,7 @@ import {
 	type Static,
 	str,
 	type Tx,
+	uuidv7,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import {
@@ -40,6 +41,7 @@ import {
 	Target,
 	uniqueEntry,
 } from "./contract.ts";
+import { Stamp } from "./decision.ts";
 import { coordinatorPlugin } from "./plugin.ts";
 import { Question } from "./run.ts";
 
@@ -204,10 +206,25 @@ export function effectiveEntries(repos: readonly Repo[], entries: readonly Entry
 	});
 	return result;
 }
+
+// Global serial: simultaneous threads cannot reserve the same number. Keep only the retry identity and stamp.
+const Counter = coordinatorPlugin.table("question-counter", {
+	version: 1,
+	columns: { id: int(), last: int() },
+	key: ["id"],
+});
+const Numbers = coordinatorPlugin.table("question-numbers", {
+	version: 1,
+	columns: { session: SessionId, call: str(), number: int(), key: str() },
+	key: ["session", "call"],
+	indexes: { by_number: ["session", "number"] },
+});
 export const CoordinatorStore = coordinatorPlugin.local("store", {
 	version: 1,
 	params: {},
 	members: {
+		allocate: method(obj({ session: SessionId, call: str() }), Stamp),
+		numbers: queries(Stamp, { one: obj({ session: SessionId, number: int() }) }),
 		online: queries(obj({ ...OfThread, github: GitHubName }), { one: obj(OfThread) }),
 		assignments: queries(Assignment, { all: One, one: obj(OfThread) }),
 		directories: queries(Directory, { one: One }),
@@ -328,6 +345,8 @@ type CoordinatorRow = Readonly<StoredCoordinator>;
 /** Serves `CoordinatorStore` on `host`. */
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(CoordinatorStore, (_params, self) => {
+		const counter = self.table(Counter),
+			numbers = self.table(Numbers);
 		const coordinators = self.table(Coordinators);
 		const threads = self.table(Threads);
 		const online = self.table(Online);
@@ -343,6 +362,24 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			return (await tx.get(threads, { coordinator, session })) ?? { coordinator, session, ...NEW_THREAD };
 		};
 		return {
+			allocate: (args, ctx) =>
+				self.tx(async (tx) => {
+					const known = await tx.get(numbers, args);
+					if (known) return { number: known.number, key: known.key };
+					const number = ((await tx.get(counter, { id: 1 }))?.last ?? 0) + 1;
+					const key = uuidv7();
+					tx.put(counter, { id: 1, last: number });
+					tx.put(numbers, { ...args, number, key });
+					return { number, key };
+				}, ctx),
+			numbers: self.queries(
+				numbers,
+				{ map: ({ number, key }) => ({ number, key }), reads: ["number", "key"] },
+				{
+					one: ({ session, number }: { session: SessionId; number: number }) =>
+						query(Numbers).where((row) => and(eq(row.session, session), eq(row.number, number))),
+				},
+			),
 			online: self.queries(
 				online,
 				{ map: (row) => row, reads: ["coordinator", "session", "github"] },
@@ -520,6 +557,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.updateWhere(coordinators, (row) => eq(row.session, session), { session: "" });
 					tx.deleteWhere(assignments, (row) => eq(row.session, session));
 					tx.deleteWhere(online, (row) => eq(row.session, session));
+					tx.deleteWhere(numbers, (row) => eq(row.session, session));
 					tx.deleteWhere(threads, (row) => eq(row.session, session));
 					tx.deleteWhere(reports, (row) => eq(row.session, session));
 					return null;

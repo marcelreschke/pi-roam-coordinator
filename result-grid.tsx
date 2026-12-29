@@ -65,22 +65,27 @@ export function ResultGrid(props: PanelProps) {
 	const icon = useKindIcon();
 	const [saved, save] = usePageSlot(ResultTabs, workspace);
 	const result = route.value.kind === "result" ? route.value : undefined;
-	const withTasks = !!groupOf(saved, TASKS);
-	let available = saved;
-	if (props.tasks && !withTasks) {
-		const group = groupOf(saved, CONTEXT)!;
+	// Keep the stored layout readable by releases without Tasks. Insert the fixed tab only for display.
+	const focused =
+		shown.kind === "tasks" ? TASKS : result ? paneOf(result.thing) : shown.kind === "context" ? CONTEXT : THREADS;
+	const persisted =
+		focused === TASKS || groupOf(saved, focused)?.active === focused ? saved : openPane(saved, focused);
+	let tree = persisted;
+	if (props.tasks) {
+		const group = groupOf(persisted, CONTEXT)!;
 		const before = group.tabs[group.tabs.indexOf(CONTEXT) + 1] ?? null;
-		available = applyPaneEdit(openPane(saved, TASKS), {
+		tree = applyPaneEdit(openPane(persisted, TASKS), {
 			kind: "move",
 			pane: TASKS,
 			paneGroup: group.paneGroup,
 			before,
 		});
-		for (const old of groupsOf(saved)) if (old.active) available = activatePane(available, old.active);
-	} else if (!props.tasks && withTasks) available = closePanes(saved, [TASKS], undefined).tree;
-	const focused =
-		shown.kind === "tasks" ? TASKS : result ? paneOf(result.thing) : shown.kind === "context" ? CONTEXT : THREADS;
-	const tree = groupOf(available, focused)?.active === focused ? available : openPane(available, focused);
+		for (const old of groupsOf(persisted)) if (old.active) tree = activatePane(tree, old.active);
+		if (focused === TASKS) tree = activatePane(tree, TASKS);
+	}
+	function saveLayout(next: typeof tree) {
+		save(props.tasks ? closePanes(next, [TASKS], undefined).tree : next);
+	}
 	const ids = panesOf(tree).flatMap((id) => thingOf(id) ?? []);
 	const { rows, loading } = useResults(props, ids);
 	const waiting = threads.kind === "ready" ? threads.groups.get("waiting")!.length : 0;
@@ -138,8 +143,8 @@ export function ResultGrid(props: PanelProps) {
 	}
 	const valid = routes.has(focused);
 	useEffect(() => {
-		if (valid && tree !== saved) save(tree);
-	}, [valid, saved, save, tree]);
+		if (valid && persisted !== saved) save(persisted);
+	}, [valid, saved, save, persisted]);
 	if (!valid) return loading ? null : <NotAvailable />;
 	function navigate(id: PaneId, replace: boolean) {
 		const value = routes.get(id);
@@ -168,12 +173,12 @@ export function ResultGrid(props: PanelProps) {
 				tree={tree}
 				focused={focused}
 				onChange={(edit) => {
-					if (edit.kind !== "activate") save(applyPaneEdit(tree, edit));
+					if (edit.kind !== "activate") saveLayout(applyPaneEdit(tree, edit));
 				}}
 				onFocus={(id, how) => navigate(id, how.by === "press")}
 				onClose={(ids) => {
 					const next = closePanes(tree, ids, focused);
-					save(next.tree);
+					saveLayout(next.tree);
 					if (ids.includes(focused))
 						navigate(
 							next.focus && routes.has(next.focus) && rows.some((row) => !ids.includes(paneOf(row.thing)))

@@ -63,6 +63,7 @@ import {
 	worldOf,
 } from "./world.ts";
 
+const tasksPlugin = process.env.TASKS_PLUGIN;
 const SHOTS = process.env.COORDINATOR_SHOTS;
 
 const BROWSER = {
@@ -186,7 +187,7 @@ describe("the app", () => {
 	const threadRail = process.env.THREADS_PLUGIN;
 	const contextTab = '[data-pane-tab="context"] [role=tab], [data-coordinator-tab="context"]';
 	const resultRow = (thing: string) => `[data-coordinator-result="${thing}"]`;
-	const tasksPlugin = process.env.TASKS_PLUGIN;
+
 	for (const mode of ["light", "dark"] as const)
 		it(
 			`edits a coordinator task in ${mode} and requests a linked thread`,
@@ -853,7 +854,12 @@ if (process.env.COORDINATOR_BEFORE)
 			const old = await pluginCopy(process.env.COORDINATOR_BEFORE);
 			try {
 				page = await openPage(
-					{ plugins: [TEST_MODEL_PROVIDER], as: machineOwner, viewport: DESKTOP, ownServer: "upgrade" },
+					{
+						plugins: [TEST_MODEL_PROVIDER, ...(tasksPlugin ? [tasksPlugin] : [])],
+						as: machineOwner,
+						viewport: DESKTOP,
+						ownServer: "upgrade",
+					},
 					context,
 				);
 				const world = await worldOf(page.server);
@@ -888,6 +894,8 @@ if (process.env.COORDINATOR_BEFORE)
 				const working = original.get("Compare the shop prices")!;
 				const [question] = await questionsFor(world, world.owner);
 				const b = page.browser;
+				const docTab = '[data-pane-tab^="item:"] [role=tab]';
+				const taskTab = '[data-pane-tab="tasks"] [role=tab]';
 				async function checkState() {
 					await b.wait(shown(`[data-coordinator-group="working"] [data-coordinator-thread-row="${working}"]`));
 					await b.wait(shown(`[data-coordinator-thread-row="${tea.black}"] [data-coordinator-request]`));
@@ -912,6 +920,14 @@ if (process.env.COORDINATOR_BEFORE)
 				await page.open(`/at/w/${tea.place}`);
 				await checkState();
 				await expectEmbedded(b, tea);
+				if (tasksPlugin) {
+					await b.click('[data-pane-tab="context"] [role=tab]');
+					await b.wait(shown("[data-coordinator-result]"));
+					await b.click("[data-coordinator-result]");
+					await b.wait(shown(docTab));
+					assert.equal(await b.evaluate(shown(taskTab)), false);
+					await b.click('[data-pane-tab="threads"] [role=tab]');
+				}
 				await page.open("/?app=pi.coding.app");
 				await remove();
 				await install(plugin);
@@ -924,6 +940,13 @@ if (process.env.COORDINATOR_BEFORE)
 				await b.click(codingRow(tea.place));
 				await expectEmbedded(b, tea);
 				await checkState();
+				if (tasksPlugin) {
+					await b.wait(shown(docTab));
+					await b.wait(shown(taskTab));
+					await b.click(taskTab);
+					await b.wait(shown("[data-task-new]"));
+					await b.click('[data-pane-tab="threads"] [role=tab]');
+				}
 				const report = `[data-coordinator-report="${tea.green}"] a`;
 				await b.wait(shown(report));
 				await b.click(report);
@@ -935,8 +958,11 @@ if (process.env.COORDINATOR_BEFORE)
 				await remove();
 				await install(old);
 				await readRelease(process.env.COORDINATOR_BEFORE);
-
 				await page.open(`/at/w/${tea.place}`);
+				if (tasksPlugin) {
+					await b.wait(shown(docTab));
+					assert.equal(await b.evaluate(shown(taskTab)), false);
+				}
 				await checkState();
 				await expectEmbedded(b, tea);
 				await page.open("/?app=pi.coding.app");

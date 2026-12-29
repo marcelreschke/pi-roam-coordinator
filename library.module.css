@@ -32,6 +32,8 @@
 	border-bottom: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 }
 .file {
+	font: var(--semantic-typography-ui-primary);
+	overflow-wrap: anywhere;
 	display: block;
 	text-align: start;
 	padding-inline: var(--gap);
@@ -59,4 +61,60 @@
 	padding: 0;
 	text-decoration: underline;
 	cursor: pointer;
+}
+.fold {
+	display: flex;
+	align-items: baseline;
+	gap: var(--gap);
+	text-align: start;
+	width: 100%;
+	padding: var(--gap) 0;
+	color: inherit;
+	background: none;
+	border: 0;
+	border-bottom: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	font: inherit;
+	cursor: pointer;
+}
+.fold::before {
+	content: "▸";
+	color: var(--semantic-color-text-secondary);
+}
+.fold[aria-expanded="true"]::before {
+	content: "▾";
+}
+.fold:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+.bar .fold {
+	font-weight: 600;
+	border: 0;
+}
+.file code {
+	display: block;
+	color: var(--semantic-color-text-secondary);
+}
+.section.reader :is(h1, h2, h3, h4, h5, h6) {
+	font: var(--semantic-typography-heading-marketing-6);
+	letter-spacing: normal;
+}
+.section.reader :is(h1, h2) {
+	font: var(--semantic-typography-heading-marketing-5);
+}
+.diff {
+	font: var(--semantic-typography-code-secondary);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.diff > span {
+	display: block;
+	padding-inline: var(--gap);
+}
+.diff [data-change="+"] {
+	font-weight: 600;
+	background: var(--semantic-color-background-fill-ghost-active);
+}
+.diff [data-change="-"] {
+	text-decoration: line-through;
+	color: var(--semantic-color-text-secondary);
 }

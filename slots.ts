@@ -1,7 +1,7 @@
 // What the page keeps of the reader's in a workspace: whether its resolved threads are unfolded, and the thread they
 // just closed, where the focus returns.
 
-import { bool, checkValue, type SessionId, ThingId } from "@earendil-works/pi-roam/v1";
+import { arr, bool, checkValue, int, obj, type SessionId, str, ThingId } from "@earendil-works/pi-roam/v1";
 import { plugin } from "@earendil-works/pi-roam/v1/web";
 import { type PaneId, type PaneNode, panesOf, paneTree, parsePaneTree } from "@earendil-works/pi-roam/v1/web/layout";
 import { coordinatorPlugin } from "./plugin.ts";
@@ -51,4 +51,24 @@ export const TaskDraft = web.pageSlot<string>("task-draft", {
 // A private path never enters the URL, stored layout or a shared result. A reload returns to the list.
 export const Reading = web.pageSlot<readonly { id: string; key: string; path: string }[]>("reading", {
 	initial: [],
+});
+
+export const RECENT_MS = 7 * 24 * 60 * 60_000;
+export const RecentResults = web.pageSlot<{ thing: ThingId; at: number }[]>("recent-results", {
+	initial: [],
+	stored: { version: 1, schema: arr(obj({ thing: ThingId, at: int() })) },
+});
+// Per person and device, not shared. Only opaque folder keys are stored, never names or paths.
+export const LibraryOpen = web.pageSlot<boolean>("library-open", {
+	initial: false,
+	stored: { version: 1, schema: bool() },
+});
+export const Folds = web.pageSlot<string[]>("library-folds", {
+	initial: [],
+	stored: { version: 1, schema: arr(str()) },
+});
+
+export const ResultsOpen = web.pageSlot<boolean>("results-open", {
+	initial: false,
+	stored: { version: 1, schema: bool() },
 });

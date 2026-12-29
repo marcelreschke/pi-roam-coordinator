@@ -12,10 +12,12 @@ import {
 	useKindIcon,
 	useLinks,
 	useMessages,
+	usePageSlot,
 	useSelection,
 	useSheet,
 	useTargetNames,
 } from "@earendil-works/pi-roam/v1/web";
+import { panesOf } from "@earendil-works/pi-roam/v1/web/layout";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useEffect, useState } from "react";
 import styles from "./app.module.css";
@@ -26,6 +28,7 @@ import { Library } from "./library.tsx";
 import { useMayMakeIn } from "./makes.ts";
 import { messages } from "./messages.ts";
 import type { PanelProps } from "./panel.tsx";
+import { RECENT_MS, Reading, RecentResults, ResultsOpen, ResultTabs, thingOf } from "./slots.ts";
 
 export function ContextTab(props: PanelProps) {
 	const { workspace, threads } = props;
@@ -35,11 +38,30 @@ export function ContextTab(props: PanelProps) {
 	const results = useSelection(Results, { workspace });
 	const names = useTargetNames({ workspaces: results.kind === "ready" ? results.rows.map((row) => row.parent) : [] });
 	const action = useAction();
-	// Search includes pages that have not yet been opened, even when all loaded rows are resolved.
+	const [tabs] = usePageSlot(ResultTabs, workspace);
+	const [recent] = usePageSlot(RecentResults, workspace);
+	const [expanded, expand] = usePageSlot(ResultsOpen, workspace);
+	const cutoff = Date.now() - RECENT_MS;
+	const keep = new Set([
+		...panesOf(tabs).flatMap((id) => thingOf(id) ?? []),
+		...recent.filter((e) => e.at > cutoff).map((e) => e.thing),
+	]);
+	const [readings] = usePageSlot(Reading, workspace);
+	const file = props.route.value.kind === "context" ? props.route.value.file : undefined;
+	const reading = readings.some((item) => item.id === file);
+	// Do not lose a recent or open result just because it falls outside the first page.
+	const loaded = new Set(results.kind === "ready" ? results.rows.map((row) => row.row) : []);
+	const missing = [...keep].some((id) => !loaded.has(id));
 	useEffect(() => {
-		if (query && results.kind === "ready" && results.moreAfter && !action.pending && !action.error)
+		if (
+			(query || missing || expanded) &&
+			results.kind === "ready" &&
+			results.moreAfter &&
+			!action.pending &&
+			!action.error
+		)
 			void action.run((ctx) => results.more(ctx));
-	}, [query, results, action]);
+	}, [query, missing, expanded, results, action]);
 	if (results.kind !== "ready") return <HoldState hold={results} />;
 	const resolved = new Set(
 		threads.kind === "ready"
@@ -62,46 +84,59 @@ export function ContextTab(props: PanelProps) {
 			/>
 		);
 	}
-	const old = rows.filter((row) => resolved.has(sessionOf(row.parent)));
+	const active = rows.filter((row) => !resolved.has(sessionOf(row.parent)) || keep.has(row.row));
+	const old = rows.filter((row) => resolved.has(sessionOf(row.parent)) && !keep.has(row.row));
+	const visible = expanded || query ? active : active.filter((row, i) => i < 5 || keep.has(row.row));
 	return (
 		<div className={styles.groups} data-coordinator-context="">
-			<Input
-				data-context-search=""
-				aria-label={t("contextSearch")}
-				placeholder={t("contextSearch")}
-				value={search}
-				onValueChange={(value) => {
-					if (props.route.value.kind === "context" && props.route.value.file) props.route.go({ kind: "context" });
-					setSearch(value);
-				}}
-			/>
+			{!reading && (
+				<>
+					<Input
+						data-context-search=""
+						aria-label={t("contextSearch")}
+						placeholder={t("contextSearch")}
+						value={search}
+						onValueChange={setSearch}
+					/>
+
+					<div className={styles.group}>
+						<h3 className={styles.heading}>{t("created")}</h3>
+						{visible.map(render)}
+						{!query && (visible.length < active.length || results.moreAfter || expanded) && (
+							<Button hierarchy="tertiary" onClick={() => expand(!expanded)}>
+								{expanded
+									? t("showLess")
+									: results.moreAfter
+										? t("more")
+										: t("moreResults", active.length - visible.length)}
+							</Button>
+						)}
+						{old.length > 0 && (
+							<details key={query ? "matches" : "all"} open={!!query} data-old-results="">
+								<summary className={styles.heading}>
+									{t("resolvedResults")} · {old.length}
+								</summary>
+								{old.map(render)}
+							</details>
+						)}
+						{!rows.length && !results.moreAfter && (
+							<span className={styles.count}>{t(query ? "noMatches" : "noResultsText")}</span>
+						)}
+						{results.moreAfter && action.error && (
+							<Button
+								hierarchy="tertiary"
+								onClick={() => action.run((ctx) => results.more(ctx))}
+								pending={action.pending}
+							>
+								{t("more")}
+							</Button>
+						)}
+						<ErrorLine text={action.error} />
+					</div>
+				</>
+			)}
 			<Library {...props} query={query} />
-			<div className={styles.group}>
-				<h3 className={styles.heading}>{t("created")}</h3>
-				{rows.filter((row) => !resolved.has(sessionOf(row.parent))).map(render)}
-				{old.length > 0 && (
-					<details key={query ? "matches" : "all"} open={!!query} data-old-results="">
-						<summary className={styles.heading}>
-							{t("resolvedResults")} · {old.length}
-						</summary>
-						{old.map(render)}
-					</details>
-				)}
-				{!rows.length && !results.moreAfter && (
-					<span className={styles.count}>{t(query ? "noMatches" : "noResultsText")}</span>
-				)}
-				{results.moreAfter && (
-					<Button
-						hierarchy="tertiary"
-						onClick={() => action.run((ctx) => results.more(ctx))}
-						pending={action.pending}
-					>
-						{t("more")}
-					</Button>
-				)}
-				<ErrorLine text={action.error} />
-			</div>
-			<Add workspace={workspace} />
+			{!reading && <Add workspace={workspace} />}
 		</div>
 	);
 }

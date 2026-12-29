@@ -447,11 +447,20 @@ describe("the app", () => {
 		await b.click(resultRow(widget));
 		await b.wait(shown(close(widget)));
 		assert.equal(await b.evaluate('document.querySelectorAll("[data-pane-close]").length'), 2);
+		await coordinating(world, world.owner, tea, (ref, ctx) =>
+			withTicks(ref, "mark")!.setResolved({ thread, resolved: true }, ctx),
+		);
 		await b.click(close(widget));
 		await b.wait(shown(close(other)));
 		await b.click(close(other));
 		await b.wait(shown(resultRow(widget)));
 		assert.equal(await b.evaluate('document.querySelectorAll("[data-pane-close]").length'), 0);
+		await b.reload();
+		await b.wait(shown(resultRow(widget)));
+		assert.equal(
+			await b.evaluate(`!!document.querySelector('${resultRow(widget)}').closest('[data-old-results]')`),
+			false,
+		);
 	});
 
 	it("switches projects in Coding and keeps the coordinator when navigating threads", BROWSER, async () => {
@@ -627,7 +636,7 @@ describe("the app", () => {
 		await b.wait(`document.body.textContent.includes("Steep for 2-3 minutes")`);
 		await shot(b, "5-desktop-document");
 		await b.back();
-		await b.wait(shown("[data-old-results] summary"));
+		await b.wait(shown("[data-coordinator-result]"));
 
 		await b.click("[data-coordinator-new]");
 		await b.wait(shown(`[data-coordinator-screen] textarea, [data-coordinator-screen] [contenteditable]`));
@@ -638,7 +647,7 @@ describe("the app", () => {
 		await b.settled("[data-coordinator-settings-screen]");
 		await shot(b, "7-desktop-settings");
 		await b.back();
-		await b.wait(shown("[data-old-results] summary"));
+		await b.wait(shown("[data-coordinator-result]"));
 	});
 
 	it("is three tabs on a phone, a thread filling the screen", BROWSER, async () => {
@@ -1491,6 +1500,22 @@ it(
 			join(tree, path),
 			"# Cart\n\n**Basket** — Holds items until checkout.\n\n## Checkout\n\nThe customer confirms the order and selects a payment method.\n",
 		);
+		const repos = [{ name: "Shop", machine: target.machine, folder: root, purpose: "Store" }];
+		for (const name of ["Studio", "Journal", "Design"]) {
+			const folder = join(world.t.home, name) as FolderPath;
+			await mkdir(join(folder, "docs/research"), { recursive: true });
+			git(folder, "init", "-q", "-b", "main");
+			repos.push({ name, machine: target.machine, folder, purpose: name });
+		}
+		for (const { name, folder } of repos) {
+			for (let i = folder === root ? 5 : 0; i < 15; i++)
+				await writeFile(join(folder, `docs/research/reference-${i}.md`), `# ${name} notes ${i}`);
+			if (folder !== root) {
+				git(folder, "add", ".");
+				git(folder, "commit", "-qm", "Reference notes");
+			}
+		}
+		repos.push({ ...repos[0]!, name: "Store alias" });
 		const request = { repo: "Shop", thread: started.thread, path };
 		await coordinating(world, world.owner, tea, async (ref, ctx) => {
 			const api = withTicks(ref, "configure")!;
@@ -1499,10 +1524,10 @@ it(
 			assert.match(result.localPatch!, /one customer/);
 			assert.match(result.text!, /until checkout/);
 			await assert.rejects(api.knowledge({ ...request, path: "../GLOSSARY.md" }, ctx));
-			await api.setRepos(
-				{ repos: [{ name: "Shop", machine: target.machine, folder: root, purpose: "Store" }] },
-				ctx,
-			);
+			await api.setRepos({ repos }, ctx);
+			const counts = await api.knowledge({ repo: "Studio" }, ctx);
+			assert.equal(counts.files.length, 15);
+			assert.ok(counts.files.every((file) => !file.title));
 		});
 		const editor = await person(world.t, { name: "Eve", role: "editor", in: [tea.place] }, context);
 		await coordinating(world, editor, tea, (ref, ctx) =>
@@ -1514,7 +1539,7 @@ it(
 			if (api) await assert.rejects(api.knowledge(request, ctx));
 			assert.deepEqual(await until(withTicks(ref, "read")!.entries, () => true, within("guest", ctx)), []);
 		});
-		const count = process.env.CONTEXT_STRESS ? 41 : 1;
+		const count = process.env.CONTEXT_STRESS ? 41 : 5;
 		const ids: SessionId[] = [];
 		for (let i = 0; i < count; i++)
 			ids.push(await newSession(world, tea.place, `Order review ${i + 1}`, { shared: true }));
@@ -1522,7 +1547,7 @@ it(
 			withTicks(ref, "mark")!.setResolved({ thread: ids[0]!, resolved: true }, ctx),
 		);
 		await as(world, world.owner, async (ctx) => {
-			for (let i = 0; i < (count === 1 ? 2 : 155); i++) {
+			for (let i = 0; i < (count === 5 ? 40 : 155); i++) {
 				const workspace = ids[i % count]!;
 				await withTicks(await ctx.get(Workspace, { workspace }), "make")!.makeThing(
 					{
@@ -1539,27 +1564,54 @@ it(
 		const b = page.browser;
 		await page.open(`/at/w/${tea.place}/-/~context?app=pi.coding.app`);
 		const file = `[data-knowledge="${path}"]`;
+		const row = "[data-library-repo]";
+		const ready = `document.querySelectorAll('${row}').length===4&&[...document.querySelectorAll('${row}')].every(r=>r.innerText.includes('15'))`;
+		await b.wait(shown("[data-library]"));
+		assert.equal(await b.evaluate(`document.querySelectorAll('${row}').length`), 0);
+		await b.click("[data-library]");
+		await b.wait(ready);
+		const top = () =>
+			b.evaluate(`document.querySelector('[data-coordinator-context]').scrollIntoView({block:'start'})`);
 		for (const [name, size] of [
 			["mac", { ...DESKTOP, width: 1440 }],
 			["ipad", { ...DESKTOP, width: 1024, height: 768 }],
 			["phone", PHONE],
 		] as const) {
 			await b.size(size);
-			await b.wait(`document.querySelectorAll('${file}').length===2`);
+			await b.wait(ready);
 			if (name === "mac") await expectEmbedded(b, tea);
-			await b.settled(file);
+			await top();
+			await b.settled("[data-coordinator-result]");
 			await shot(b, `knowledge-${name}`);
+			await b.click(row);
+			await b.wait(`document.querySelectorAll('${file}').length===2`);
+			assert.match(await b.text('[data-knowledge="docs/adr/001-orders.md"]'), /001 · One basket per order/);
+			if (name === "mac") {
+				await b.reload();
+				await b.wait(`document.querySelectorAll('${file}').length===2`);
+			}
+			await b.evaluate(`document.querySelector('[data-library]').scrollIntoView({block:'start'})`);
+			await b.settled(file);
+			await shot(b, `knowledge-${name}-titles`);
 			await b.evaluate(`document.querySelectorAll('${file}')[1].click()`);
 			await b.wait(shown("[data-knowledge-reader] details"));
-			await b.settled("[data-knowledge-reader]");
+			await b.settled("[data-knowledge-reader] button");
+			const px = await b.evaluate<number>(
+				`parseFloat(getComputedStyle(document.querySelector('[data-knowledge-reader] h1')).fontSize)`,
+			);
+			assert.ok(px <= 24, `heading ${px}px`);
+			assert.equal(await b.evaluate(`document.querySelectorAll('[data-knowledge-reader] details[open]').length`), 0);
 			await shot(b, `knowledge-${name}-text`);
 			await b.click("[data-knowledge-reader] summary");
-			await b.settled("[data-knowledge-reader]");
+			await b.wait(shown('[data-change="-"]'));
+			assert.doesNotMatch(await b.text("[data-knowledge-reader] pre"), /diff --git|@@|index [a-f0-9]/);
+			await b.evaluate(`document.querySelector('[data-change="+"]').scrollIntoView({block:'nearest'})`);
 			await shot(b, `knowledge-${name}-reader`);
 			assert.ok(!(await b.evaluate<string>("location.pathname")).includes("GLOSSARY"));
 			if (name === "mac") await b.back();
 			else await b.click("[data-knowledge-reader] button");
 			await b.wait(shown(file));
+			if (name !== "phone") await b.click(row);
 		}
 		await b.click('[data-knowledge="GLOSSARY-MAP.md"]');
 		await b.wait(shown("[data-glossary-link]"));
@@ -1569,8 +1621,18 @@ it(
 		await b.wait(shown("[data-glossary-link]"));
 		await b.click("[data-knowledge-reader] button");
 		const input = "input[data-context-search],[data-context-search] input";
+		await b.type(input, "Journal notes 14");
+		await b.wait(shown('[data-knowledge="docs/research/reference-14.md"]'));
+		await b.reload();
+		await b.wait(shown(input));
 		await b.type(input, "First prototype");
 		await b.wait(shown("[data-old-results][open] [data-coordinator-result]"));
 		assert.match(await b.text("[data-old-results]"), /First prototype/);
+		await b.click("[data-old-results] [data-coordinator-result]");
+		await b.wait(shown("[data-html-widgets-view]"));
+		await b.back();
+		await b.wait(
+			`Array.from(document.querySelectorAll('[data-coordinator-result]')).some(el=>!el.closest('[data-old-results]')&&el.innerText.includes('First prototype'))`,
+		);
 	},
 );

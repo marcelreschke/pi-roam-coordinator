@@ -8,16 +8,16 @@ import { Button } from "@earendil-works/elanor-react";
 import { type SessionId, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { type Access, useAction, useMe, useMessages, usePageSlot, useThing } from "@earendil-works/pi-roam/v1/web";
 import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CoordinatorKind, type Knowledge, type KnowledgeFile } from "./contract.ts";
 import styles from "./library.module.css";
 import { messages } from "./messages.ts";
 import type { PanelProps } from "./panel.tsx";
 import type { Route } from "./route.ts";
-import { Reading } from "./slots.ts";
+import { Folds, LibraryOpen, Reading } from "./slots.ts";
 
 type Configure = Access<typeof CoordinatorKind.contract, "configure">;
-type Source = { repo?: string; thread?: SessionId; label: string; key: string; online: boolean };
+type Source = { group: string; repo?: string; thread?: SessionId; label: string; key: string; online: boolean };
 type Selection = { source: Source; path: string };
 
 export function Library({ route, coordinator, workspace, held, threads, query }: PanelProps & { query: string }) {
@@ -32,6 +32,7 @@ export function Library({ route, coordinator, workspace, held, threads, query }:
 	const entries = hold.held.data.entries;
 	if (!api) return null;
 	const sources: Source[] = [];
+	const seen = new Set<string>();
 
 	const repos = entries.length
 		? entries
@@ -40,8 +41,13 @@ export function Library({ route, coordinator, workspace, held, threads, query }:
 			: [];
 	for (const repo of repos) {
 		const label = repo.name ?? t("defaultFolder");
+		const location = JSON.stringify([repo.machine, repo.folder ?? repo.name]);
+		if (seen.has(location)) continue;
+		seen.add(location);
+		let groupKey = preferenceKey(location);
+		while (sources.some((s) => s.group === groupKey)) groupKey += ".";
 		const key = JSON.stringify(repo);
-		sources.push({ key, label, repo: repo.name, online: !repo.folder });
+		sources.push({ group: groupKey, key, label, repo: repo.name, online: !repo.folder });
 		if (threads.kind !== "ready") continue;
 		for (const group of threads.groups.values())
 			for (const row of group) {
@@ -54,6 +60,7 @@ export function Library({ route, coordinator, workspace, held, threads, query }:
 				)
 					continue;
 				sources.push({
+					group: groupKey,
 					key: key + row.session,
 					repo: repo.name,
 					thread: row.session,
@@ -95,6 +102,8 @@ function Shelf({
 	workspace: string;
 }) {
 	const { t } = useMessages(messages);
+	const [open, change] = usePageSlot(LibraryOpen, workspace);
+	const show = open || !!query;
 	const [generation, refresh] = useState(0);
 	const [recent, remember] = usePageSlot(Reading, workspace);
 	const id = route.value.kind === "context" ? route.value.file : undefined;
@@ -109,10 +118,25 @@ function Shelf({
 	return (
 		<section className={styles.library}>
 			<div className={styles.bar}>
-				<h3>{t("knowledge")}</h3>
-				<Button hierarchy="tertiary" onClick={() => refresh(generation + 1)}>
-					{t("refresh")}
-				</Button>
+				{selected ? (
+					<h3>{t("knowledge")}</h3>
+				) : (
+					<button
+						data-library=""
+						className={styles.fold}
+						type="button"
+						aria-expanded={show}
+						disabled={!!query}
+						onClick={() => change(!open)}
+					>
+						{t("knowledge")} · {t("repositoryCount", sources.filter((s) => !s.thread).length)}
+					</button>
+				)}
+				{(show || selected) && (
+					<Button hierarchy="tertiary" onClick={() => refresh(generation + 1)}>
+						{t("refresh")}
+					</Button>
+				)}
 			</div>
 			{selected ? (
 				<Reader
@@ -125,39 +149,63 @@ function Shelf({
 					}}
 				/>
 			) : (
-				<Index key={generation} api={api} sources={sources} query={query} select={select} />
+				show && (
+					<Index
+						workspace={workspace}
+						key={generation}
+						api={api}
+						sources={sources}
+						query={query}
+						select={select}
+					/>
+				)
 			)}
 		</section>
 	);
 }
 
-function Index({
-	api,
-	sources,
-	query,
-	select,
-}: {
+// A stable device-local preference key, not a credential. Never put a private name in browser storage.
+function preferenceKey(value: string) {
+	let key = 0;
+	for (const c of value) key = (Math.imul(key, 31) + c.charCodeAt(0)) | 0;
+	return key.toString(36);
+}
+
+type IndexProps = {
 	api: Configure;
 	sources: Source[];
+	workspace: string;
 	query: string;
 	select: (s: Selection) => void;
-}) {
+};
+function Index({ api, sources, workspace, query, select }: IndexProps) {
 	const { t } = useMessages(messages);
+	const [folds, save] = usePageSlot(Folds, workspace);
+	function toggle(key: string, open: boolean) {
+		save((before) => [...before.filter((k) => k !== key && k !== `!${key}`), open ? key : `!${key}`]);
+	}
 	const { overlap } = useAction(api);
 	const [data, setData] = useState(new Map<string, Knowledge | null>());
-	// Shelf remounts when the set of connected sources changes, but not when threads reorder.
+	// The parent remounts this index when a checkout comes or goes, not on thread activity.
 	const [initial] = useState(sources);
+	const searching = !!query;
+	const requested = useRef(new Map<string, boolean>());
 	useEffect(() => {
 		let active = true;
-		// Read the connected repos before their thread variants. At most two scans at a time.
 		const queue = initial.filter((s) => !s.online).sort((a, b) => Number(!!a.thread) - Number(!!b.thread));
 		async function worker() {
 			while (active) {
-				const next = queue.shift();
-				if (!next) return;
-				const { repo, thread, key } = next;
-				const answer = await overlap((ctx) => api.knowledge({ repo, thread }, ctx));
-				if (active) setData((before) => new Map(before).set(key, answer.kind === "done" ? answer.value : null));
+				const source = queue.shift();
+				if (!source) return;
+				const { repo, thread, key, group } = source;
+				const titles = searching || folds.includes(group);
+				const previous = requested.current.get(key);
+				if (previous || previous === titles) continue;
+				requested.current.set(key, titles);
+				const answer = await overlap((ctx) => api.knowledge({ repo, thread, titles }, ctx));
+				// A later expansion can overtake its count-only request.
+				if (requested.current.get(key) === titles)
+					setData((before) => new Map(before).set(key, answer.kind === "done" ? answer.value : null));
 			}
 		}
 		void worker();
@@ -165,34 +213,128 @@ function Index({
 		return () => {
 			active = false;
 		};
-	}, [api, initial, overlap]);
-	const pending = sources.some((s) => !s.online && !data.has(s.key));
-	const sections = sources.map((source) => {
-		const result = data.get(source.key);
-		const label = [source.label, result?.branch].filter(Boolean).join(" · ");
-		if (!result)
-			return query ? null : (
-				<div className={styles.meta} key={source.key}>
-					{label} · {t(source.online ? "repoOnline" : result === null ? "readFailed" : "reading")}
-				</div>
+	}, [initial, folds, searching, api, overlap]);
+	const sections = sources
+		.filter((s) => !s.thread)
+		.map((root) => {
+			const copies = sources.filter((s) => s.group === root.group);
+			const expanded = searching || folds.includes(root.group);
+			const files = copies.flatMap((s) => data.get(s.key)?.files ?? []);
+			const busy = copies.some((s) => !s.online && !data.has(s.key));
+			const count = new Set(files.map((f) => f.path)).size;
+			const label = [
+				root.label,
+				busy
+					? t("reading")
+					: root.online
+						? t("repoOnline")
+						: data.get(root.key) === null
+							? t("readFailed")
+							: t("fileCount", count),
+				files.some((f) => f.local) ? t("uncommitted") : null,
+			]
+				.filter(Boolean)
+				.join(" · ");
+			const bodies = expanded
+				? copies.map((source) => {
+						const result = data.get(source.key);
+						const label = [source.label, result?.branch].filter(Boolean).join(" · ");
+						if (!result)
+							return source.thread && result === null ? (
+								<div className={styles.meta} key={source.key}>
+									{label} · {t("readFailed")}
+								</div>
+							) : null;
+						if (result.files.some((file) => file.title === undefined))
+							return (
+								<div className={styles.meta} key={source.key}>
+									{t("reading")}
+								</div>
+							);
+						const matches = result.files.filter((file) =>
+							`${label} ${file.path} ${file.title}`.toLowerCase().includes(query),
+						);
+						if (!matches.length) return null;
+						return (
+							<Files
+								matches={matches}
+								key={source.key}
+								source={source}
+								result={result}
+								query={query}
+								folds={folds}
+								toggle={toggle}
+								select={select}
+							/>
+						);
+					})
+				: [];
+			if (query && !busy && !bodies.some(Boolean)) return null;
+			return (
+				<section key={root.key}>
+					<button
+						type="button"
+						data-library-repo=""
+						className={styles.fold}
+						aria-expanded={expanded}
+						disabled={root.online || searching}
+						onClick={() => toggle(root.group, !expanded)}
+					>
+						{label}
+					</button>
+					{bodies}
+				</section>
 			);
-		const files = result.files.filter((file) => `${label} ${file.path}`.toLowerCase().includes(query));
-		if (!files.length && (query || source.thread)) return null;
-		return (
-			<section key={source.key} className={styles.section}>
-				<h4>{label}</h4>
-				{!files.length && <div className={styles.meta}>{t("noKnowledge")}</div>}
-				{(["glossaries", "adrs", "research"] as const).map((kind) => {
-					const group = files.filter((f) => category(f.path) === kind);
-					if (!group.length) return null;
-					group.sort((a, b) => Number(!!(b.local || b.difference)) - Number(!!(a.local || a.difference)));
-					return (
-						<details key={kind + !!query} open={!!query || group.length <= 4}>
-							<summary>
-								{t(kind)} · {group.length}
-								{!query && group.length > 4 && group.some((f) => f.local) ? ` · ${t("uncommitted")}` : ""}
-							</summary>
-							{group.map((file) => (
+		});
+	return (
+		<>
+			{sections}
+			{query && !sections.some(Boolean) && <div className={styles.meta}>{t("noMatches")}</div>}
+		</>
+	);
+}
+function Files({
+	matches,
+	result,
+	source,
+	query,
+	folds,
+	toggle,
+	select,
+}: {
+	result: Knowledge;
+	matches: KnowledgeFile[];
+	source: Source;
+	query: string;
+	folds: string[];
+	toggle: (key: string, open: boolean) => void;
+	select: IndexProps["select"];
+}) {
+	const { t } = useMessages(messages);
+	const label = [source.label, result.branch].filter(Boolean).join(" · ");
+
+	return (
+		<section className={styles.section}>
+			<div className={styles.meta}>{source.thread ? label : result.branch}</div>
+			{(["glossaries", "adrs", "research"] as const).map((kind) => {
+				const group = matches.filter((file) => category(file.path) === kind);
+				if (!group.length) return null;
+				group.sort((a, b) => Number(!!(b.local || b.difference)) - Number(!!(a.local || a.difference)));
+				const pref = `${source.group}:${source.thread ?? ""}:${kind}`;
+				const open = !!query || folds.includes(pref) || (group.length <= 4 && !folds.includes(`!${pref}`));
+				return (
+					<div key={kind}>
+						<button
+							className={styles.fold}
+							type="button"
+							aria-expanded={open}
+							disabled={!!query}
+							onClick={() => toggle(pref, !open)}
+						>
+							{t(kind)} · {group.length}
+						</button>
+						{open &&
+							group.map((file) => (
 								<button
 									type="button"
 									className={styles.file}
@@ -205,23 +347,18 @@ function Index({
 										select({ source, path: file.path });
 									}}
 								>
+									<span>{file.title}</span>
 									<code>{file.path}</code>
 									<Status file={file} base={result.base} />
 								</button>
 							))}
-						</details>
-					);
-				})}
-			</section>
-		);
-	});
-	return (
-		<>
-			{sections}
-			{query && !sections.some(Boolean) && <div className={styles.meta}>{t(pending ? "reading" : "noMatches")}</div>}
-		</>
+					</div>
+				);
+			})}
+		</section>
 	);
 }
+
 function category(path: string) {
 	return /GLOSSARY(-MAP)?\.md$/.test(path) ? "glossaries" : path.includes("docs/adr/") ? "adrs" : "research";
 }
@@ -260,7 +397,7 @@ function Reader({
 		});
 	}, [run, api, repo, thread, path]);
 	return (
-		<article className={styles.section} data-knowledge-reader="">
+		<article className={`${styles.section} ${styles.reader}`} data-knowledge-reader="">
 			<Button hierarchy="tertiary" onClick={close}>
 				← {t("back")}
 			</Button>
@@ -272,20 +409,6 @@ function Reader({
 			{result ? (
 				<>
 					<Status file={result.files[0]!} base={result.base} />
-					{result.patch && (
-						<details open={result.text === undefined}>
-							<summary>
-								{t("compared")} {result.base}
-							</summary>
-							<pre>{result.patch}</pre>
-						</details>
-					)}
-					{result.localPatch && (
-						<details>
-							<summary>{t("uncommitted")} · HEAD</summary>
-							<pre>{result.localPatch}</pre>
-						</details>
-					)}
 					{result.text !== undefined && (
 						<Markdown
 							text={result.text}
@@ -316,10 +439,48 @@ function Reader({
 							tasks={tasks}
 						/>
 					)}
+					{result.patch && (
+						<details>
+							<summary>
+								{t("compared")} {result.base}
+							</summary>
+							<Comparison patch={result.patch} />
+						</details>
+					)}
+					{result.localPatch && (
+						<details>
+							<summary>{t("uncommitted")} · HEAD</summary>
+							<Comparison patch={result.localPatch} />
+						</details>
+					)}
 				</>
 			) : (
 				<div className={styles.meta}>{t(error ? "readFailed" : "reading")}</div>
 			)}
 		</article>
+	);
+}
+
+function Comparison({ patch }: { patch: string }) {
+	const lines = patch.replace(/\n$/, "").split("\n");
+	const start = lines.findIndex((line) => line.startsWith("+++ "));
+	return (
+		<pre className={styles.diff}>
+			{lines
+				.slice(start + 1)
+				.filter((line, i) => !(i === 0 && line.startsWith("@@")))
+				.map((line, i) =>
+					line.startsWith("@@") ? (
+						<span key={`${i}:${line[0]}`} className={styles.meta}>
+							…
+						</span>
+					) : (
+						<span key={`${i}:${line[0]}`} data-change={line[0]}>
+							{line}
+							{"\n"}
+						</span>
+					),
+				)}
+		</pre>
 	);
 }

@@ -7,7 +7,7 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as ctx, type FolderPath } from "@earendil-works/pi-roam/v1";
 import { NodeExecutionEnv } from "@earendil-works/pi-roam/v1/server";
 import type { MachineHost } from "@earendil-works/pi-roam/v1/server/environments";
-import { knowledge } from "../knowledge.ts";
+import { fileTitle, knowledge } from "../knowledge.ts";
 
 it(
 	"reads only allowed files under the connected subfolder, including new, staged and deleted files",
@@ -77,3 +77,12 @@ it(
 			await assert.rejects(read(path));
 	},
 );
+
+it("chooses the first real heading and keeps an ADR number once", () => {
+	const adr = "docs/adr/0012-order-status.md";
+	assert.equal(fileTitle(adr, "---\nid: 9\n---\n```sh\n# ignored\n```\n## **Order** status"), "0012 · Order status");
+	assert.equal(fileTitle(adr, "# ADR 12: Order status"), "0012 · Order status");
+	assert.equal(fileTitle(adr), "0012 · Order status");
+	assert.equal(fileTitle("docs/research/checkout-rules.md", "Choices\n=======\n"), "Choices");
+	assert.equal(fileTitle("docs/research/checkout-rules.md"), "Checkout rules");
+});

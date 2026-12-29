@@ -35,7 +35,7 @@ import { messages } from "./messages.ts";
 import { Overview } from "./overview.tsx";
 import type { PanelProps } from "./panel.tsx";
 import { type AppRoute, appRoute } from "./route.ts";
-import { paneOf, ResultTabs, thingOf } from "./slots.ts";
+import { paneOf, RECENT_MS, RecentResults, ResultTabs, thingOf } from "./slots.ts";
 
 import { TaskTab } from "./task-tab.tsx";
 
@@ -56,6 +56,17 @@ export function useResults({ workspace, threads, held, route }: PanelProps, ids:
 			? [row]
 			: [];
 	});
+	// Only count an actual, authorized visit. Showing a background tab is not a visit.
+	const [, saveRecent] = usePageSlot(RecentResults, workspace);
+	const visited = rows.find((row) => row.thing === result?.thing)?.thing;
+	useEffect(() => {
+		if (!visited) return;
+		const at = Date.now();
+		saveRecent((previous) => [
+			{ thing: visited, at },
+			...previous.filter((entry) => entry.thing !== visited && entry.at > at - RECENT_MS),
+		]);
+	}, [visited, saveRecent]);
 	return { rows, loading: names.loading || threads.kind === "loading" };
 }
 export function ResultGrid(props: PanelProps) {

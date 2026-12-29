@@ -4,6 +4,10 @@ import { coordinatorPlugin } from "./plugin.ts";
 
 export const messages = coordinatorPlugin.messages({
 	en: {
+		showLess: "Show fewer",
+		moreResults: (n: number) => `Show ${n} more`,
+		fileCount: (n: number) => `${n} ${n === 1 ? "file" : "files"}`,
+		repositoryCount: (n: number) => `${n} ${n === 1 ? "repository" : "repositories"}`,
 		contextSearch: "Search files, results and threads",
 		knowledge: "Repository knowledge",
 		created: "Created here",
@@ -193,6 +197,10 @@ export const messages = coordinatorPlugin.messages({
 		save: "Save",
 	},
 	de: {
+		showLess: "Weniger anzeigen",
+		moreResults: (n: number) => `${n} weitere anzeigen`,
+		fileCount: (n: number) => `${n} ${n === 1 ? "Datei" : "Dateien"}`,
+		repositoryCount: (n: number) => `${n} ${n === 1 ? "Repo" : "Repos"}`,
 		contextSearch: "Dateien, Ergebnisse und Threads suchen",
 		knowledge: "Repo-Wissen",
 		created: "Entstandenes",

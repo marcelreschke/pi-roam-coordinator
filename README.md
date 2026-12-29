@@ -84,8 +84,14 @@ someone the chat's session alone was shared with. Their role in the place decide
 
 ## Context
 
-Search by file path, repository, branch, result or thread name. Search loads further result pages and includes
-folded results from resolved threads. The results are still documents, widgets and boards with their usual access rules.
+Created here comes first: the five newest active results, open tabs and results viewed on this device in the last
+seven days. Other results of resolved threads are folded. Expand the list to see more. Search by heading, file path,
+repository, branch, result or thread name. Search also loads later pages and includes folded results. Documents,
+widgets and boards keep their usual access rules.
+
+Expand Repository knowledge for file counts and uncommitted changes. A checkout added twice appears once. Expand a
+repository to load titles, or search across all repositories. The browser remembers which groups you opened.
+The reader shows the Markdown first. Expand the comparison below it for removed (struck out) and added (bold) lines.
 
 **Repository knowledge** is read-only and available to the Pi owner with Configure and machine access. It reads a
 connected Git checkout (or the default folder if no repositories are configured), never an online-only repository.
@@ -98,7 +104,7 @@ assigned worktrees show only files that differ from HEAD or the main revision. C
 branch (configured main, otherwise main or master), its local origin ref, or the connected checkout's HEAD if
 neither is available. There is no fetch. Not committed means the working file versus HEAD, including staged edits
 and new non-ignored files. This is not a separate index view. The reader accepts UTF-8 files up to 1 MiB and
-rejects symlinks. Search matches names, not file contents.
+rejects symlinks. Search matches names and headings, not body text.
 
 ## Repositories and worktrees
 

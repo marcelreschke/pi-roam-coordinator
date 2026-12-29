@@ -217,7 +217,7 @@ export type Started = Static<typeof Started>;
 
 /** Local is relative to HEAD; difference is relative to the main revision. */
 const Change = oneOf("added", "modified", "deleted");
-export const KnowledgeFile = obj({ path: str(), local: opt(Change), difference: opt(Change) });
+export const KnowledgeFile = obj({ path: str(), title: opt(str()), local: opt(Change), difference: opt(Change) });
 export type KnowledgeFile = Static<typeof KnowledgeFile>;
 export const Knowledge = obj({
 	branch: str(),
@@ -248,7 +248,7 @@ export type Outcome = Static<typeof Outcome>;
  * session report only for itself.
  */
 export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
-	version: 2,
+	version: 3,
 	override: true,
 	state: {
 		online: union([GitHubName, nul()]),
@@ -261,7 +261,12 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 	},
 	methods: {
 		knowledge: method(
-			obj({ repo: opt(RepoName), thread: opt(SessionId), path: opt(str({ min: 1, max: 4096 })) }),
+			obj({
+				repo: opt(RepoName),
+				thread: opt(SessionId),
+				titles: opt(bool()),
+				path: opt(str({ min: 1, max: 4096 })),
+			}),
 			Knowledge,
 		),
 		catalog: method(obj({}), Catalog),

@@ -230,7 +230,7 @@ export default defineFacet((host, self) => {
 								? []
 								: effectiveEntries(dirs.rows[0]?.repos ?? [], library.rows[0]?.entries),
 					),
-				knowledge: ({ repo, thread, path }, ctx) =>
+				knowledge: ({ repo, thread, path, titles }, ctx) =>
 					host().root(async (root) => {
 						const who = await person(root);
 						const owner = await root.get(OwnerAccess, {
@@ -265,7 +265,7 @@ export default defineFacet((host, self) => {
 								throw unavailable();
 							checkout = target.checkout.folder;
 						}
-						const result = await knowledge(host, folder, checkout, entry?.main, path, root).catch(() => {
+						const result = await knowledge(host, folder, checkout, entry?.main, path, root, titles).catch(() => {
 							throw unavailable();
 						});
 						if (thread && !(await visible())) throw unavailable();
